@@ -20,10 +20,10 @@ func TestExoticRoutesAndMethodRejections(t *testing.T) {
 		}
 	}
 
-	// Path traversal attempt in route: ServeMux redirects (307) or rejects (404/400)
+	// Path traversal attempt in route: ServeMux redirects (301/307) or rejects (404/400)
 	rp := r.do("GET", "/v1/tasks/../../etc/passwd", nil, nil)
-	if rp.code != 404 && rp.code != 400 && rp.code != 307 {
-		t.Fatalf("expected 404, 400, or 307 for path traversal, got %d", rp.code)
+	if rp.code != 404 && rp.code != 400 && rp.code != 307 && rp.code != 301 {
+		t.Fatalf("expected 404, 400, 307, or 301 for path traversal, got %d", rp.code)
 	}
 
 	// Nonexistent subroute under /v1
