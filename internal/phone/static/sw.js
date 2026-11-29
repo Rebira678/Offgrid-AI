@@ -1,7 +1,7 @@
 'use strict';
 // The service worker keeps the app's own files so the app opens with the node unreachable. It never
 // touches /api/: tasks, photos and the queue live in the page's IndexedDB, behind the session.
-const CACHE = 'offgrid-phone-shell-v1';
+const CACHE = 'offgrid-phone-shell-v2';
 const SHELL = ['/', '/app.js', '/style.css', '/manifest.webmanifest', '/icon.svg', '/icon-192.png'];
 
 self.addEventListener('install', (e) => {
