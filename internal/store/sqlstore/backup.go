@@ -464,7 +464,8 @@ func quiesce(ctx context.Context, path string) error {
 	}
 	defer db.Close()
 	if _, err := db.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
-		if strings.Contains(err.Error(), "locked") || strings.Contains(err.Error(), "busy") {
+		errMsg := strings.ToLower(err.Error())
+		if strings.Contains(errMsg, "locked") || strings.Contains(errMsg, "busy") {
 			return fmt.Errorf("%w: stop offgrid (serve, web, phone, sync, hub) first. Nothing was changed", ErrInUse)
 		}
 		return err
