@@ -53,8 +53,8 @@ func TestDiagCLIEdges(t *testing.T) {
 
 	// 1. diag help
 	code, out, _ := runCLI(t, "", "diag", "-h")
-	if code != 0 && code != 2 {
-		t.Fatalf("unexpected code for diag help: %d", code)
+	if (code != 0 && code != 2) || !strings.Contains(out, "diag") {
+		t.Fatalf("unexpected code or output for diag help: %d %q", code, out)
 	}
 
 	// 2. diag with explicit -out zip path
