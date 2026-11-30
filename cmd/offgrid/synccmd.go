@@ -19,6 +19,7 @@ import (
 	"offgrid/internal/netfault"
 	"offgrid/internal/store/sqlstore"
 	"offgrid/internal/syncer"
+	"offgrid/internal/telemetry"
 )
 
 const syncHelp = `offgrid sync exchanges tasks with another replica over HTTP.
@@ -343,7 +344,10 @@ func cmdSyncOnce(args []string, stdout, stderr io.Writer) int {
 		cl.HTTP = &http.Client{Transport: ftr, Timeout: 30 * time.Second}
 		fmt.Fprintf(stdout, "FAULT INJECTION ON (simulated, not your real network): %s\n", fdesc)
 	}
+	rec := syncRecorder(*db, *peer)
 	rep, err := cl.Once(ctx, st)
+	_ = rec.Record(telemetry.Round{Pulled: rep.Pulled, Pushed: rep.Pushed, Duration: rep.Duration, Err: err})
+	rec.Flush()
 	if err != nil {
 		fmt.Fprintf(stderr, "sync with %s failed: %v\n", *peer, err)
 		if rep.Pulled+rep.Pushed > 0 {
@@ -533,11 +537,14 @@ func cmdSyncRunContext(ctx context.Context, args []string, stdout, stderr io.Wri
 	}
 	last := ""
 	bo := &syncer.Backoff{Min: *every, Max: *backoffMax}
+	rec := syncRecorder(*db, *peer)
+	defer rec.Flush()
 	for {
 		rctx, cancel := context.WithTimeout(ctx, *roundTimeout)
 		rep, err := cl.Once(rctx, st)
 		cancel()
 		if ctx.Err() == nil {
+			_ = rec.Record(telemetry.Round{Pulled: rep.Pulled, Pushed: rep.Pushed, Duration: rep.Duration, Err: err})
 			wk.rounds.Add(1)
 			if err != nil {
 				wk.failures.Add(1)
@@ -615,4 +622,16 @@ func printBlobReport(stdout, stderr io.Writer, rep syncer.Report) {
 	if rep.BlobErr != nil {
 		fmt.Fprintf(stderr, "files: %v (tasks are synced; the files are retried next round)\n", rep.BlobErr)
 	}
+}
+
+// syncRecorder keeps the peer's status file next to the database, for `metrics` and `health`. With no database
+// file (memory only) there is nowhere to put it and the recorder does nothing.
+func syncRecorder(db, peer string) *telemetry.SyncRecorder {
+	if db == "" {
+		db = os.Getenv("OFFGRID_DB")
+	}
+	if db == "" {
+		return &telemetry.SyncRecorder{Dir: "", Peer: peer, Disabled: true}
+	}
+	return &telemetry.SyncRecorder{Dir: telemetry.SyncDir(db), Peer: peer}
 }
