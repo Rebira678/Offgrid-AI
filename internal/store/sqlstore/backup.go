@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"offgrid/internal/blobstore"
@@ -157,7 +158,11 @@ func (s *Store) Backup(ctx context.Context, dest string, o BackupOptions) (Backu
 	return backupCore(ctx, s.db, s.blobDir, dest, o)
 }
 
+var backupMu sync.Mutex
+
 func backupCore(ctx context.Context, db *sql.DB, blobDir, dest string, o BackupOptions) (m BackupManifest, err error) {
+	backupMu.Lock()
+	defer backupMu.Unlock()
 	dest, err = filepath.Abs(dest)
 	if err != nil {
 		return m, err
