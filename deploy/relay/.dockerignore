@@ -1,0 +1,7 @@
+.git
+bin
+dist
+*.db
+*.db-wal
+*.db-shm
+*.zip
