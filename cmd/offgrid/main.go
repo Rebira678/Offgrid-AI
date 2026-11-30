@@ -111,6 +111,12 @@ func runIn(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return cmdPhone(args[1:], stdout, stderr)
 	case "api":
 		return cmdAPI(args[1:], stdout, stderr)
+	case "backup":
+		return cmdBackup(args[1:], stdout, stderr)
+	case "init":
+		return cmdInit(args[1:], stdin, stdout, stderr)
+	case "diag":
+		return cmdDiag(args[1:], stdout, stderr)
 	case "doctor":
 		return cmdDoctor(args[1:], stdout, stderr)
 	case "ca":
@@ -160,6 +166,9 @@ Usage:
   offgrid web    -db FILE [-queue FILE] [-listen 127.0.0.1:8787]     the dashboard in your browser, from this one binary (this machine only)
   offgrid phone  pair|serve|reset-sessions -db FILE                   field client PWA and queued writes for phones on site
   offgrid api    serve|spec|export|import|webhook -db FILE            stable HTTP API (/v1), webhooks, and CSV import/export
+  offgrid init   [-dir DIR] [-label NAME] [-profile light|full] [-yes] set up key, database, env file and systemd units
+  offgrid backup create|verify|restore|list -db FILE                  consistent, verified copies you can restore from
+  offgrid diag   [-db FILE] [-out FILE]                               support bundle safe to attach to a bug report
   offgrid suggestions -db FILE [list|accept ID|dismiss ID]            what an AI proposed; only you apply it
   offgrid perf   [-quick] [-repeats N] [-md FILE] [-json FILE] [-svg FILE] [-readme FILE]   store, sync, queue and memory costs on this machine (no model)
   offgrid sim    [-seeds N] [-seed S] [-replay FILE] [-j W]         random partitions, clock skew and crashes; every seed replays exactly
