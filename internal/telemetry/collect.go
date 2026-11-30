@@ -3,6 +3,7 @@ package telemetry
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -137,10 +138,14 @@ func Collect(ctx context.Context, cfg Config) *Snapshot {
 }
 
 func errClass(err error) string {
+	if err == nil {
+		return "none"
+	}
+	s := strings.ToLower(err.Error())
 	switch {
-	case os.IsNotExist(err) || strings.Contains(err.Error(), "no such file"):
+	case errors.Is(err, os.ErrNotExist) || os.IsNotExist(err) || strings.Contains(s, "no such file") || strings.Contains(s, "does not exist"):
 		return "missing"
-	case strings.Contains(err.Error(), "locked") || strings.Contains(err.Error(), "busy"):
+	case strings.Contains(s, "locked") || strings.Contains(s, "busy"):
 		return "locked"
 	}
 	return "other"
