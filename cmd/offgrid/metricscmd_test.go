@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 
 	"offgrid/internal/store/sqlstore"
 	"offgrid/internal/syncer"
+	"offgrid/internal/telemetry"
 )
 
 func TestBrokenSyncTripsTheAlertInTheRunbookAndRecovers(t *testing.T) {
@@ -43,6 +45,19 @@ func TestBrokenSyncTripsTheAlertInTheRunbookAndRecovers(t *testing.T) {
 	}
 
 	// 2. A peer comes up: one good round, and the alert clears.
+	// Age the failing peer's status file so test runs under high load/-race won't race on millisecond thresholds.
+	deadFile := filepath.Join(a+".sync", "127.0.0.1_1.json")
+	if data, err := os.ReadFile(deadFile); err == nil {
+		var st telemetry.PeerStatus
+		if json.Unmarshal(data, &st) == nil {
+			st.FirstSeen = time.Now().Add(-5 * time.Minute)
+			st.LastAttempt = time.Now().Add(-5 * time.Minute)
+			if updated, err := json.Marshal(st); err == nil {
+				_ = os.WriteFile(deadFile, updated, 0o600)
+			}
+		}
+	}
+
 	b, err := sqlstore.Open(context.Background(), filepath.Join(dir, "b.db"), sqlstore.Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -56,7 +71,7 @@ func TestBrokenSyncTripsTheAlertInTheRunbookAndRecovers(t *testing.T) {
 	if code, o, e := runCLI(t, "", "sync", "once", "-db", a, "-peer", srv.URL, "-key-file", key); code != 0 {
 		t.Fatalf("good sync failed: %d %s %s", code, o, e)
 	}
-	_, out, _ = runCLI(t, "", "health", "-db", a, "-stalled-after", "5ms")
+	_, out, _ = runCLI(t, "", "health", "-db", a, "-stalled-after", "2s")
 	if !strings.Contains(out, "127.0.0.1:1") {
 		t.Fatalf("the dead peer should still be named:\n%s", out)
 	}
