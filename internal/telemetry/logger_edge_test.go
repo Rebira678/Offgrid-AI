@@ -49,8 +49,8 @@ func TestFixedLoggerTruncationAndFiltering(t *testing.T) {
 	buf.Reset()
 	logger.Info("complex_attr_test",
 		"component", struct{ Foo string }{"bar"}, // KindAny rejected
-		"count", 42,                                // KindInt64 accepted
-		"ms", 1500*time.Millisecond,               // KindDuration accepted
+		"count", 42, // KindInt64 accepted
+		"ms", 1500*time.Millisecond, // KindDuration accepted
 	)
 
 	line = map[string]any{}
