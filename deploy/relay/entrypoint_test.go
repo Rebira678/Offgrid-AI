@@ -35,10 +35,17 @@ func TestRelayEntrypointScriptExecution(t *testing.T) {
 	keyPath := filepath.Join(dataDir, "device.key")
 
 	cmd := exec.Command("sh", entrypointPath, "echo", "RELAY_PAYLOAD_SUCCESS")
-	cmd.Env = append(os.Environ(),
+	var env []string
+	for _, e := range os.Environ() {
+		if !strings.HasPrefix(e, "PATH=") && !strings.HasPrefix(e, "OFFGRID_IDENTITY_KEY=") {
+			env = append(env, e)
+		}
+	}
+	env = append(env,
 		"PATH="+filepath.Dir(binPath)+":"+os.Getenv("PATH"),
 		"OFFGRID_IDENTITY_KEY="+keyPath,
 	)
+	cmd.Env = env
 
 	outBytes, err := cmd.CombinedOutput()
 	output := string(outBytes)
