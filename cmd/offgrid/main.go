@@ -117,6 +117,10 @@ func runIn(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return cmdInit(args[1:], stdin, stdout, stderr)
 	case "diag":
 		return cmdDiag(args[1:], stdout, stderr)
+	case "metrics":
+		return cmdMetrics(args[1:], stdout, stderr)
+	case "health":
+		return cmdHealth(args[1:], stdout, stderr)
 	case "doctor":
 		return cmdDoctor(args[1:], stdout, stderr)
 	case "ca":
@@ -169,6 +173,8 @@ Usage:
   offgrid init   [-dir DIR] [-label NAME] [-profile light|full] [-yes] set up key, database, env file and systemd units
   offgrid backup create|verify|restore|list -db FILE                  consistent, verified copies you can restore from
   offgrid diag   [-db FILE] [-out FILE]                               support bundle safe to attach to a bug report
+  offgrid metrics serve|print|slo|rules [-db FILE]                    metrics about this node in Prometheus format
+  offgrid health [-db FILE] [-json]                                   0 if no alert is firing, 1 if one is (with runbook link)
   offgrid suggestions -db FILE [list|accept ID|dismiss ID]            what an AI proposed; only you apply it
   offgrid perf   [-quick] [-repeats N] [-md FILE] [-json FILE] [-svg FILE] [-readme FILE]   store, sync, queue and memory costs on this machine (no model)
   offgrid sim    [-seeds N] [-seed S] [-replay FILE] [-j W]         random partitions, clock skew and crashes; every seed replays exactly
