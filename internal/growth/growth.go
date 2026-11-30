@@ -12,7 +12,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
+	"sync"
 	"time"
 )
 
@@ -207,9 +209,14 @@ func (h History) Load() ([]Sample, error) {
 	return v, nil
 }
 
+var historyMu sync.Mutex
+
 // Add appends s, keeping at most one sample per hour and the newest maxSamples, and writes the file
 // atomically with owner-only permissions.
 func (h History) Add(s Sample) error {
+	historyMu.Lock()
+	defer historyMu.Unlock()
+
 	v, err := h.Load()
 	if err != nil {
 		return err
@@ -226,9 +233,26 @@ func (h History) Add(s Sample) error {
 	if err != nil {
 		return err
 	}
-	tmp := h.Path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	dir := filepath.Dir(h.Path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	return os.Rename(tmp, h.Path)
+	tmp, err := os.CreateTemp(dir, ".growth-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, h.Path)
 }
