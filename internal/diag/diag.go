@@ -96,7 +96,7 @@ func Build(ctx context.Context, in Inputs) ([]byte, error) {
 		}
 	}
 	r := Report{GeneratedAt: in.Now.UTC().Format(time.RFC3339), Program: in.Version, Go: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH, CPUs: runtime.NumCPU(),
-		Doctor: []doctor.Check{}, EnvNames: []string{}, Files: []FileInfo{}}
+		Doctor: make([]doctor.Check, 0, len(in.Doctor)), EnvNames: []string{}, Files: []FileInfo{}}
 	for _, c := range in.Doctor {
 		c.Detail, c.Fix = scrub(c.Detail, dataDir, home), scrub(c.Fix, dataDir, home)
 		r.Doctor = append(r.Doctor, c)
@@ -112,9 +112,13 @@ func Build(ctx context.Context, in Inputs) ([]byte, error) {
 	case in.StoreErr != nil:
 		r.StoreError = scrub(in.StoreErr.Error(), dataDir, home)
 	}
+	envSeen := make(map[string]bool)
 	for _, kv := range in.Env {
 		if k, _, ok := strings.Cut(kv, "="); ok && strings.HasPrefix(k, "OFFGRID_") {
-			r.EnvNames = append(r.EnvNames, k)
+			if !envSeen[k] {
+				envSeen[k] = true
+				r.EnvNames = append(r.EnvNames, k)
+			}
 		}
 	}
 	sort.Strings(r.EnvNames)
@@ -126,6 +130,7 @@ func Build(ctx context.Context, in Inputs) ([]byte, error) {
 		files = append(files, in.HooksPath)
 	}
 	seen := map[string]bool{}
+	r.Files = make([]FileInfo, 0, len(files))
 	for _, f := range files {
 		if abs, err := filepath.Abs(f); err == nil {
 			f = abs
