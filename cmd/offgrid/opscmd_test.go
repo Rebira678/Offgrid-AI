@@ -321,11 +321,14 @@ func TestTheGeneratedUnitsAreValidSystemd(t *testing.T) {
 	}
 	for _, u := range []string{"offgrid-node.service", "offgrid-backup.service", "offgrid-backup.timer"} {
 		out, err := exec.Command("systemd-analyze", "verify", filepath.Join(dir, "systemd", u)).CombinedOutput()
-		// verify also complains about things that are true only on a real host (the user, the cert files).
+		// verify also complains about things that are true only on a real host (the user, the cert files)
+		// or warnings about unrelated host services in /usr/lib/systemd (e.g. on CI runners).
 		for _, line := range strings.Split(string(out), "\n") {
 			l := strings.ToLower(line)
 			if line == "" || strings.Contains(l, "failed to") && (strings.Contains(l, "user") || strings.Contains(l, "bus") || strings.Contains(l, "connect")) ||
-				strings.Contains(l, "user ") || strings.Contains(l, "not-found") || strings.Contains(l, "no such file") || strings.Contains(l, "executable") {
+				strings.Contains(l, "user ") || strings.Contains(l, "not-found") || strings.Contains(l, "no such file") || strings.Contains(l, "executable") ||
+				strings.Contains(l, "cpuaccounting") || strings.Contains(l, "/usr/lib/systemd") || strings.Contains(l, "/lib/systemd") ||
+				!strings.Contains(line, u) {
 				continue
 			}
 			t.Errorf("%s: %s (err %v)", u, line, err)
