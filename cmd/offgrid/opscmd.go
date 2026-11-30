@@ -23,7 +23,7 @@ import (
 
 // ---- backup
 
-const backupHelp = `offgrid backup: copies you can restore from (Day 54).
+const backupHelp = `offgrid backup: copies you can restore from.
 
   offgrid backup create  -db FILE [-out DIR] [-blobs=true] [-quick] [-keep N]
   offgrid backup verify  DIR
