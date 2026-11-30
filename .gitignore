@@ -17,6 +17,7 @@ my_perispective_not_tracked_by_git/
 *.csv
 *.bak
 scratch/
+/*.png
 *.jpg
 *.key
 soak-*.stats
