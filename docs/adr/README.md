@@ -23,6 +23,7 @@ One file per decision that is expensive to reverse: what was chosen, what was re
 | [018](018-phone-client-pwa-and-queued-commands.md) | Phone PWA served by the site node; queued commands applied on arrival and marked late; pairing by invite; signed session cookie re-checked against membership | Day 52 (built; desktop Chromium only, no phone tested) |
 | [019](019-stable-api-v1-webhooks-csv.md) | Stable `/v1` API with an enforced OpenAPI contract; webhooks and CSV import stay `/v0`; no API tokens; hooks set only from the command line | Day 53 (built; no outside user yet) |
 | [020](020-operations-backup-restore-upgrade-safety.md) | Verified backup folders; restore never deletes; upgrades copy first; golden databases per schema; support bundles are counts, not text | Day 54 (built; not run on a real device) |
+| [021](021-observability-hand-written-metrics.md) | Metrics written by hand in Prometheus text; closed label sets; alerts evaluated on the node, one runbook section each; log keys fixed; nothing leaves the device | Day 55 (built; not run on a real device or scraped by a real Prometheus) |
 
 ## Decisions in the plan that have no record yet
 
