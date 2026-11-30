@@ -30,8 +30,12 @@ func TestBackupManifestFieldTamperingAndSpoofing(t *testing.T) {
 		{"lying_ops_count_higher", func(m *BackupManifest) { m.Ops += 10 }},
 		{"lying_ops_count_lower", func(m *BackupManifest) { m.Ops -= 1 }},
 		{"spoofed_schema_version", func(m *BackupManifest) { m.SchemaVersion = 1 }},
-		{"altered_state_hash", func(m *BackupManifest) { m.StateHash = "0000000000000000000000000000000000000000000000000000000000000000" }},
-		{"tampered_db_sha256", func(m *BackupManifest) { m.DBSHA256 = "1111111111111111111111111111111111111111111111111111111111111111" }},
+		{"altered_state_hash", func(m *BackupManifest) {
+			m.StateHash = "0000000000000000000000000000000000000000000000000000000000000000"
+		}},
+		{"tampered_db_sha256", func(m *BackupManifest) {
+			m.DBSHA256 = "1111111111111111111111111111111111111111111111111111111111111111"
+		}},
 		{"altered_db_bytes", func(m *BackupManifest) { m.DBBytes += 1024 }},
 		{"spoofed_blob_count", func(m *BackupManifest) { m.Blobs.Count += 1 }},
 		{"spoofed_blob_bytes", func(m *BackupManifest) { m.Blobs.Bytes -= 10 }},

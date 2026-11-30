@@ -88,8 +88,8 @@ func TestDiagDoctorUnicodeAndStoreErrorScrubbing(t *testing.T) {
 	home, _ := os.UserHomeDir()
 
 	in := Inputs{
-		Version: "1.2.3",
-		Now:     time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC),
+		Version:  "1.2.3",
+		Now:      time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC),
 		StoreErr: errors.New("open " + home + "/secret/db.sqlite: permission denied"),
 		Doctor: []doctor.Check{
 			{
