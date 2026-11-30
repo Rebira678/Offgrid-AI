@@ -55,6 +55,8 @@ type Store struct {
 	// reads then share db, as before. See read.
 	rdb *sql.DB
 
+	dbPath      string // the database file ("" never; ":memory:" for one in memory)
+	upgradedTo  string // where the pre-upgrade safety copy was written, if one was
 	blobDir     string // where attachment bytes live; "" when there is nowhere
 	blobMax     int64
 	blobReserve int64
@@ -89,6 +91,12 @@ type Options struct {
 	// (mode=rw), so a file deleted between the check and the open cannot be
 	// recreated either.
 	MustExist bool
+	// SkipUpgradeBackup turns off the safety copy Open makes before it migrates a database that holds data to a
+	// newer schema (see upgradeBackup). Only for scratch databases and tests.
+	SkipUpgradeBackup bool
+	// OnUpgrade is told when such a safety copy was made: the schema it was at, the schema it moves to, and where
+	// the copy is.
+	OnUpgrade func(from, to int, backupDir string)
 	// Signer is this device's key. With one, every op this replica writes is
 	// signed (sigs.go), and Open refuses a database whose ops were signed by a
 	// different device (ErrKeyChange). nil writes unsigned ops, unless the
@@ -179,6 +187,7 @@ func Open(ctx context.Context, path string, opt Options) (*Store, error) {
 	case path != ":memory:" && !strings.HasPrefix(path, "file:"):
 		s.blobDir = path + ".blobs"
 	}
+	s.dbPath = path
 	s.pool = newStmtPool(db)
 	s.gc = newCommitter(s, opt.FlushWindow, opt.MaxBatch)
 	if s.now == nil {
@@ -318,7 +327,7 @@ func requireFile(path string) error {
 	return nil
 }
 
-func (s *Store) init(ctx context.Context, opt Options) error {
+func (s *Store) init(ctx context.Context, opt Options) (err error) {
 	if err := s.db.PingContext(ctx); err != nil {
 		return fmt.Errorf("sqlstore: %w", err)
 	}
@@ -328,6 +337,9 @@ func (s *Store) init(ctx context.Context, opt Options) error {
 	var hadChain int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'op_chain'`).Scan(&hadChain); err != nil {
 		return fmt.Errorf("sqlstore: %w", err)
+	}
+	if s.upgradedTo, err = s.upgradeBackup(ctx, s.dbPath, opt); err != nil {
+		return err
 	}
 	if err := migrate(ctx, s.db, migrations); err != nil {
 		return err
@@ -869,3 +881,6 @@ func listTasks(ctx context.Context, x execer, f task.Filter) ([]task.Task, error
 	}
 	return out, nrows.Err()
 }
+
+// UpgradeBackup is the folder of the safety copy made when this Open upgraded the database, or "".
+func (s *Store) UpgradeBackup() string { return s.upgradedTo }
