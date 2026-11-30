@@ -1,0 +1,38 @@
+# Written by "offgrid init". Install:
+#   sudo cp offgrid-node.service /etc/systemd/system/ && sudo systemctl daemon-reload
+#   sudo systemctl enable --now offgrid-node
+# It serves the phone app and the /v1 API over HTTPS. The unit will not start until node.crt and node.key are in
+# {{.Dir}}: make them with  offgrid ca issue -dir CADIR -out {{.Dir}} -name HOST_OR_IP  (the CA key stays off the node).
+[Unit]
+Description=Offgrid node (phone app and API)
+Documentation=https://github.com/offgrid
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{.User}}
+EnvironmentFile={{.Dir}}/offgrid.env
+ExecStart={{.Bin}} phone serve -db ${OFFGRID_DB} -addr :8443 -cert {{.Dir}}/node.crt -key {{.Dir}}/node.key
+Restart=on-failure
+RestartSec=5
+# A stop is a SIGTERM: the program finishes the request it is on and closes the database.
+TimeoutStopSec=20
+
+# The program needs its data folder and the network, and nothing else.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+ReadWritePaths={{.Dir}}
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

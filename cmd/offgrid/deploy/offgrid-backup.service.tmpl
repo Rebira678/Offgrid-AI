@@ -1,0 +1,17 @@
+# Written by "offgrid init". A verified backup of the database and attachments, keeping the newest 14.
+# Run by offgrid-backup.timer. The copy lands next to the database: that protects against a bad upgrade or an
+# edit gone wrong, NOT against losing the disk. Copy {{.Dir}}/offgrid.db.backups to another device as well.
+[Unit]
+Description=Offgrid backup
+
+[Service]
+Type=oneshot
+User={{.User}}
+EnvironmentFile={{.Dir}}/offgrid.env
+ExecStart={{.Bin}} backup create -db ${OFFGRID_DB} -keep 14
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths={{.Dir}}
+UMask=0077
