@@ -255,6 +255,7 @@ func TestWebhookCommands(t *testing.T) {
 	if hits.Load() != before+1 || !strings.Contains(lastBody.Load().(string), "after the hook") || strings.Contains(lastBody.Load().(string), "Leaking pump") {
 		t.Fatalf("hits %d (before %d) body %s", hits.Load(), before, lastBody.Load())
 	}
+	time.Sleep(50 * time.Millisecond)
 	cancel()
 	if c := <-done; c != 0 || !strings.Contains(out2.String(), "stopped: 1 delivered, 0 given up") {
 		t.Fatalf("%d %s %s", c, out2.String(), err2.String())
