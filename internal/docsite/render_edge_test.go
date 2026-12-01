@@ -161,3 +161,97 @@ func TestRenderAdversarialNoPanic(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderLinkedImagesAndBalancedParenURLs(t *testing.T) {
+	md := `[![ci](badge.png)](target.md) and [![Tests](https://img.shields.io/badge/Tests-Passing%20(980%2B)-brightgreen)](docs.md) and [wiki](https://en.wikipedia.org/wiki/Go_(programming_language))`
+	got := Render(md, nil)
+	for _, want := range []string{
+		`<a href="target.md"><img src="badge.png" alt="ci"></a>`,
+		`<a href="docs.md"><img src="https://img.shields.io/badge/Tests-Passing%20(980%2B)-brightgreen" alt="Tests"></a>`,
+		`<a href="https://en.wikipedia.org/wiki/Go_(programming_language)">wiki</a>`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+
+	// XSS in either inner image or outer link of linked image must be stripped.
+	xss := `[![ok](javascript:alert(1))](vbscript:bad())`
+	sanitized := Render(xss, nil)
+	if strings.Contains(strings.ToLower(sanitized), "javascript:") || strings.Contains(strings.ToLower(sanitized), "vbscript:") {
+		t.Fatalf("unsafe scheme survived linked image: %s", sanitized)
+	}
+
+	if gotSlug := Slug("[![Badge](b.png)](x.md) Status"); gotSlug != "badge-status" {
+		t.Fatalf("Slug linked image = %q, want badge-status", gotSlug)
+	}
+}
+
+func TestRenderC1ControlXSSAndManyCodeSpansScale(t *testing.T) {
+	// C1 control characters must be stripped when inspecting scheme.
+	c1 := Render("[click](\u0085javascript:alert(1)) ![x](\u009bdata:text/html,boom)", nil)
+	if strings.Contains(strings.ToLower(c1), "javascript:") || strings.Contains(strings.ToLower(c1), "data:") {
+		t.Fatalf("C1 control scheme bypass: %s", c1)
+	}
+
+	// 250 code spans on one line exercise single-pass code restoration linearly.
+	var parts []string
+	for i := 0; i < 250; i++ {
+		parts = append(parts, fmt.Sprintf("`c%d`", i))
+	}
+	got := Render(strings.Join(parts, " "), nil)
+	for _, idx := range []int{0, 99, 100, 249} {
+		want := fmt.Sprintf("<code>c%d</code>", idx)
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %s in output", want)
+		}
+	}
+}
+
+func TestRenderTildeFencesListsBlockquotesAndEmptyTables(t *testing.T) {
+	md := strings.Join([]string{
+		"## Trailing Hashes ##",
+		"",
+		"~~~yaml",
+		"```not_a_fence_close",
+		"key: val",
+		"~~~",
+		"",
+		"> quote line 1",
+		"> quote line 2",
+		"",
+		"* star item",
+		"+ plus item",
+		"1) paren ordered",
+		"2. dot ordered",
+		"",
+		"| OnlyHeaderA | OnlyHeaderB |",
+		"|:---|---:|",
+	}, "\n")
+
+	got := Render(md, nil)
+	for _, want := range []string{
+		`<h2 id="trailing-hashes">Trailing Hashes</h2>`,
+		`<pre><code class="language-yaml">` + "```not_a_fence_close\nkey: val</code></pre>",
+		`<blockquote><p>quote line 1 quote line 2</p></blockquote>`,
+		`<ul>` + "\n" + `<li>star item</li>` + "\n" + `<li>plus item</li>` + "\n" + `</ul>`,
+		`<ol>` + "\n" + `<li>paren ordered</li>` + "\n" + `<li>dot ordered</li>` + "\n" + `</ol>`,
+		`<table>` + "\n" + `<thead><tr><th>OnlyHeaderA</th><th>OnlyHeaderB</th></tr></thead>` + "\n" + `<tbody>` + "\n" + `</tbody></table>`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+}
+
+func BenchmarkRenderManyCodeSpans(b *testing.B) {
+	var parts []string
+	for i := 0; i < 150; i++ {
+		parts = append(parts, fmt.Sprintf("`flag_%d`", i))
+	}
+	md := strings.Join(parts, " ")
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = Render(md, nil)
+	}
+}
