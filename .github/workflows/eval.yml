@@ -81,7 +81,7 @@ jobs:
           mkdir -p docs/eval
           if [ -f docs/eval/history.csv ]; then tail -n +2 out/history.csv >> docs/eval/history.csv; else cp out/history.csv docs/eval/history.csv; fi
           cp out/latest.md docs/eval/latest.md
-          git add docs/eval/history.csv docs/eval/latest.md
+          git add -f docs/eval/history.csv docs/eval/latest.md
           git commit -m "eval: $(date -u +%F) $MODEL" || true
           git push origin eval-history
       - uses: actions/upload-artifact@v4
