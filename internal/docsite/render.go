@@ -9,20 +9,22 @@ package docsite
 import (
 	"html"
 	"regexp"
+	"strconv"
 	"strings"
+	"unicode"
 )
 
 var (
-	headRe  = regexp.MustCompile(`^(#{1,6})\s+(.*?)\s*#*\s*$`)
-	ulRe    = regexp.MustCompile(`^\s{0,3}[-*+]\s+(.*)$`)
-	olRe    = regexp.MustCompile(`^\s{0,3}\d+[.)]\s+(.*)$`)
-	hrRe    = regexp.MustCompile(`^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$`)
-	tblSep  = regexp.MustCompile(`^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$`)
-	linkRe  = regexp.MustCompile(`(!?)\[([^\]]*)\]\(([^)\s]*)(?:\s+"[^"]*")?\)`)
-	codeRe  = regexp.MustCompile("`([^`]+)`")
-	boldRe  = regexp.MustCompile(`\*\*([^*]+)\*\*`)
-	emRe    = regexp.MustCompile(`(^|[^*\w])\*([^*\s][^*]*)\*([^*\w]|$)`)
-	fenceRe = regexp.MustCompile("^\\s{0,3}(```+|~~~+)\\s*(\\S*)")
+	headRe    = regexp.MustCompile(`^(#{1,6})\s+(.*?)\s*#*\s*$`)
+	ulRe      = regexp.MustCompile(`^\s{0,3}[-*+]\s+(.*)$`)
+	olRe      = regexp.MustCompile(`^\s{0,3}\d+[.)]\s+(.*)$`)
+	hrRe      = regexp.MustCompile(`^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$`)
+	tblSep    = regexp.MustCompile(`^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$`)
+	linkRe    = regexp.MustCompile(`(!?)\[([^\]]*)\]\(((?:[^()\s]|\([^()\s]*\))*)(?:\s+"[^"]*")?\)`)
+	imgLinkRe = regexp.MustCompile(`\[!\[([^\]]*)\]\(((?:[^()\s]|\([^()\s]*\))*)(?:\s+"[^"]*")?\)\]\(((?:[^()\s]|\([^()\s]*\))*)(?:\s+"[^"]*")?\)`)
+	codeRe    = regexp.MustCompile("`([^`]+)`")
+	boldRe    = regexp.MustCompile(`\*\*([^*]+)\*\*`)
+	fenceRe   = regexp.MustCompile("^\\s{0,3}(```+|~~~+)\\s*(\\S*)")
 )
 
 // Slug is the anchor GitHub gives a heading: lower case, punctuation dropped, spaces to hyphens.
@@ -32,17 +34,18 @@ func Slug(heading string) string {
 		switch {
 		case r == ' ' || r == '-':
 			sb.WriteRune('-')
-		case r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r > 127 && isLetter(r):
+		case r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r > 127 && isLetterOrNumber(r):
 			sb.WriteRune(r)
 		}
 	}
 	return sb.String()
 }
 
-func isLetter(r rune) bool { return strings.ToLower(string(r)) != strings.ToUpper(string(r)) }
+func isLetterOrNumber(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }
 
 // StripInline removes the inline markup from a heading's text, leaving what is shown.
 func StripInline(s string) string {
+	s = imgLinkRe.ReplaceAllString(s, "$1")
 	s = linkRe.ReplaceAllString(s, "$2")
 	s = codeRe.ReplaceAllString(s, "$1")
 	s = boldRe.ReplaceAllString(s, "$1")
@@ -67,17 +70,35 @@ type renderer struct {
 }
 
 func (r *renderer) inline(s string) string {
-	// Protect code spans, then escape, then apply the rest.
+	// Guard sentinel placeholders against raw NUL bytes in input, then protect code spans.
+	s = strings.ReplaceAll(s, "\x00", "\uFFFD")
 	var codes []string
 	s = codeRe.ReplaceAllStringFunc(s, func(m string) string {
 		codes = append(codes, "<code>"+html.EscapeString(m[1:len(m)-1])+"</code>")
-		return "\x00" + string(rune('A'+len(codes)-1)) + "\x00"
+		return "\x00" + strconv.Itoa(len(codes)-1) + "\x00"
 	})
 	var out strings.Builder
-	last := 0
-	for _, loc := range linkRe.FindAllStringSubmatchIndex(s, -1) {
-		out.WriteString(r.emph(html.EscapeString(s[last:loc[0]])))
-		bang, text, target := s[loc[2]:loc[3]], s[loc[4]:loc[5]], s[loc[6]:loc[7]]
+	for pos := 0; pos < len(s); {
+		sub := s[pos:]
+		locImg := imgLinkRe.FindStringSubmatchIndex(sub)
+		locStd := linkRe.FindStringSubmatchIndex(sub)
+		if locImg == nil && locStd == nil {
+			out.WriteString(r.emph(html.EscapeString(sub)))
+			break
+		}
+		if locImg != nil && (locStd == nil || locImg[0] <= locStd[0]) {
+			out.WriteString(r.emph(html.EscapeString(sub[:locImg[0]])))
+			alt, imgTarget, hrefTarget := sub[locImg[2]:locImg[3]], sub[locImg[4]:locImg[5]], sub[locImg[6]:locImg[7]]
+			if r.mapLink != nil {
+				imgTarget = r.mapLink(imgTarget)
+				hrefTarget = r.mapLink(hrefTarget)
+			}
+			out.WriteString(`<a href="` + html.EscapeString(safeURL(hrefTarget)) + `"><img src="` + html.EscapeString(safeURL(imgTarget)) + `" alt="` + html.EscapeString(alt) + `"></a>`)
+			pos += locImg[1]
+			continue
+		}
+		out.WriteString(r.emph(html.EscapeString(sub[:locStd[0]])))
+		bang, text, target := sub[locStd[2]:locStd[3]], sub[locStd[4]:locStd[5]], sub[locStd[6]:locStd[7]]
 		if r.mapLink != nil {
 			target = r.mapLink(target)
 		}
@@ -86,19 +107,47 @@ func (r *renderer) inline(s string) string {
 		} else {
 			out.WriteString(`<a href="` + html.EscapeString(safeURL(target)) + `">` + r.emph(html.EscapeString(text)) + `</a>`)
 		}
-		last = loc[1]
+		pos += locStd[1]
 	}
-	out.WriteString(r.emph(html.EscapeString(s[last:])))
 	res := out.String()
-	for i, c := range codes {
-		res = strings.ReplaceAll(res, "\x00"+string(rune('A'+i))+"\x00", c)
+	if len(codes) == 0 {
+		return res
 	}
-	return res
+	return restoreCodeSpans(res, codes)
 }
 
-// safeURL keeps javascript: and other script-bearing schemes out of links.
+func restoreCodeSpans(res string, codes []string) string {
+	var final strings.Builder
+	final.Grow(len(res))
+	for i := 0; i < len(res); {
+		if res[i] == '\x00' {
+			if end := strings.IndexByte(res[i+1:], '\x00'); end > 0 {
+				if idx, err := strconv.Atoi(res[i+1 : i+1+end]); err == nil && idx >= 0 && idx < len(codes) {
+					final.WriteString(codes[idx])
+					i += end + 2
+					continue
+				}
+			}
+		}
+		final.WriteByte(res[i])
+		i++
+	}
+	return final.String()
+}
+
+// safeURL keeps javascript: and other script-bearing schemes out of links, including C0/C1 control-char obfuscation.
 func safeURL(u string) string {
-	l := strings.ToLower(strings.TrimSpace(u))
+	var norm strings.Builder
+	for _, r := range u {
+		if r <= 0x20 || (r >= 0x7f && r <= 0x9f) {
+			continue
+		}
+		if r >= 'A' && r <= 'Z' {
+			r += 'a' - 'A'
+		}
+		norm.WriteRune(r)
+	}
+	l := norm.String()
 	for _, bad := range []string{"javascript:", "data:", "vbscript:"} {
 		if strings.HasPrefix(l, bad) {
 			return "#"
@@ -107,9 +156,71 @@ func safeURL(u string) string {
 	return u
 }
 
+func isWordOrStar(b byte) bool {
+	return b == '*' || b == '_' || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+}
+
 func (r *renderer) emph(s string) string {
 	s = boldRe.ReplaceAllString(s, "<strong>$1</strong>")
-	return emRe.ReplaceAllString(s, "$1<em>$2</em>$3")
+	var out strings.Builder
+	for i := 0; i < len(s); {
+		if s[i] != '*' {
+			out.WriteByte(s[i])
+			i++
+			continue
+		}
+		if (i > 0 && isWordOrStar(s[i-1])) || i+1 >= len(s) || s[i+1] == '*' || s[i+1] == ' ' || s[i+1] == '\t' {
+			out.WriteByte(s[i])
+			i++
+			continue
+		}
+		end := -1
+		for j := i + 1; j < len(s); j++ {
+			if s[j] == '*' {
+				if j+1 == len(s) || !isWordOrStar(s[j+1]) {
+					end = j
+				}
+				break
+			}
+		}
+		if end < 0 {
+			out.WriteByte(s[i])
+			i++
+			continue
+		}
+		out.WriteString("<em>")
+		out.WriteString(s[i+1 : end])
+		out.WriteString("</em>")
+		i = end + 1
+	}
+	return out.String()
+}
+
+func isClosingFence(line, fence string) bool {
+	if fence == "" {
+		return false
+	}
+	spaces := 0
+	for spaces < len(line) && line[spaces] == ' ' {
+		spaces++
+	}
+	if spaces > 3 || (spaces < len(line) && line[spaces] == '\t') {
+		return false
+	}
+	trimmed := strings.TrimSpace(line)
+	if len(trimmed) < len(fence) {
+		return false
+	}
+	for i := 0; i < len(trimmed); i++ {
+		if trimmed[i] != fence[0] {
+			return false
+		}
+	}
+	return true
+}
+
+func isTableStart(lines []string, i int) bool {
+	return i+1 < len(lines) && strings.Contains(lines[i], "|") && tblSep.MatchString(lines[i+1])
 }
 
 func (r *renderer) run(lines []string) {
@@ -123,11 +234,13 @@ func (r *renderer) run(lines []string) {
 			fence, lang := m[1], m[2]
 			i++
 			var code []string
-			for i < len(lines) && !strings.HasPrefix(strings.TrimSpace(lines[i]), fence) {
+			for i < len(lines) && !isClosingFence(lines[i], fence) {
 				code = append(code, lines[i])
 				i++
 			}
-			i++
+			if i < len(lines) {
+				i++
+			}
 			cls := ""
 			if lang != "" {
 				cls = ` class="language-` + html.EscapeString(lang) + `"`
@@ -138,10 +251,10 @@ func (r *renderer) run(lines []string) {
 			slug := Slug(m[2])
 			id := slug
 			if n := r.seen[slug]; n > 0 {
-				id = slug + "-" + itoa(n)
+				id = slug + "-" + strconv.Itoa(n)
 			}
 			r.seen[slug]++
-			lv := itoa(len(m[1]))
+			lv := strconv.Itoa(len(m[1]))
 			r.sb.WriteString("<h" + lv + ` id="` + html.EscapeString(id) + `">` + r.inline(m[2]) + "</h" + lv + ">\n")
 			i++
 		case hrRe.MatchString(l):
@@ -174,7 +287,7 @@ func (r *renderer) run(lines []string) {
 				}
 			}
 			r.sb.WriteString("</" + tag + ">\n")
-		case strings.Contains(l, "|") && i+1 < len(lines) && tblSep.MatchString(lines[i+1]):
+		case isTableStart(lines, i):
 			head := cells(l)
 			i += 2
 			r.sb.WriteString("<table>\n<thead><tr>")
@@ -194,7 +307,8 @@ func (r *renderer) run(lines []string) {
 		default:
 			var p []string
 			for i < len(lines) && strings.TrimSpace(lines[i]) != "" && !fenceRe.MatchString(lines[i]) && !headRe.MatchString(lines[i]) &&
-				!ulRe.MatchString(lines[i]) && !olRe.MatchString(lines[i]) && !strings.HasPrefix(strings.TrimSpace(lines[i]), ">") {
+				!hrRe.MatchString(lines[i]) && !ulRe.MatchString(lines[i]) && !olRe.MatchString(lines[i]) &&
+				!strings.HasPrefix(strings.TrimSpace(lines[i]), ">") && !isTableStart(lines, i) {
 				p = append(p, strings.TrimSpace(lines[i]))
 				i++
 			}
@@ -207,7 +321,16 @@ func (r *renderer) run(lines []string) {
 func cells(row string) []string {
 	row = strings.TrimSpace(row)
 	row = strings.TrimPrefix(row, "|")
-	row = strings.TrimSuffix(row, "|")
+	if strings.HasSuffix(row, "|") {
+		// Keep a trailing pipe if it is escaped with an odd number of backslashes.
+		bs := 0
+		for j := len(row) - 2; j >= 0 && row[j] == '\\'; j-- {
+			bs++
+		}
+		if bs%2 == 0 {
+			row = row[:len(row)-1]
+		}
+	}
 	var out []string
 	var cur strings.Builder
 	inCode := false
@@ -228,15 +351,4 @@ func cells(row string) []string {
 		}
 	}
 	return append(out, strings.TrimSpace(cur.String()))
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b []byte
-	for ; n > 0; n /= 10 {
-		b = append([]byte{byte('0' + n%10)}, b...)
-	}
-	return string(b)
 }
