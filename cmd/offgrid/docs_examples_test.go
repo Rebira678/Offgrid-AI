@@ -16,7 +16,11 @@ import (
 // that command's output. A command ending in `&` is `offgrid sync serve`, started in the background on a free
 // port; $PEER then holds its address. Variables: $A and $B (database files), $KEY (a sync key file), $PEER.
 
-var testBlockRe = regexp.MustCompile("(?s)```offgrid-test\n(.*?)```")
+var (
+	testBlockRe = regexp.MustCompile("(?s)```offgrid-test\n(.*?)```")
+	varRefRe    = regexp.MustCompile(`\$([A-Z][A-Z0-9_]*)`)
+	servingRe   = regexp.MustCompile(`serving on (http://\S+)`)
+)
 
 // splitArgs splits a command line the way a shell would for plain words and single or double quotes.
 func splitArgs(line string) ([]string, error) {
@@ -72,7 +76,7 @@ func runDoc(t *testing.T, md string) (r *docRun, problems []string) {
 	t.Setenv("OFFGRID_SYNC_KEY", "")
 	r = &docRun{t: t, vars: map[string]string{"A": filepath.Join(dir, "a.db"), "B": filepath.Join(dir, "b.db"), "KEY": key}}
 	ctx, cancel := context.WithCancel(context.Background())
-	var stops []chan int
+	var stops []chan struct{}
 	defer func() {
 		cancel()
 		for _, c := range stops {
@@ -104,12 +108,16 @@ func runDoc(t *testing.T, md string) (r *docRun, problems []string) {
 			}
 			bg := strings.HasSuffix(line, "&")
 			line = strings.TrimSpace(strings.TrimSuffix(line, "&"))
-			for k, v := range r.vars {
-				line = strings.ReplaceAll(line, "$"+k, "\x00"+k+"\x00")
-				line = strings.ReplaceAll(line, "\x00"+k+"\x00", v)
-			}
-			if i := strings.Index(line, "$"); i >= 0 && regexp.MustCompile(`\$[A-Z]`).MatchString(line[i:]) {
-				problems = append(problems, "unknown variable in: "+line)
+			var unknownVar string
+			line = varRefRe.ReplaceAllStringFunc(line, func(m string) string {
+				if val, ok := r.vars[m[1:]]; ok {
+					return val
+				}
+				unknownVar = m
+				return m
+			})
+			if unknownVar != "" {
+				problems = append(problems, "unknown variable "+unknownVar+" in: "+line)
 				continue
 			}
 			args, err := splitArgs(line)
@@ -126,19 +134,31 @@ func runDoc(t *testing.T, md string) (r *docRun, problems []string) {
 					continue
 				}
 				for i := range args {
-					if args[i] == "-addr" && i+1 < len(args) {
+					switch {
+					case args[i] == "-addr" && i+1 < len(args):
 						args[i+1] = "127.0.0.1:0"
+					case strings.HasPrefix(args[i], "-addr="):
+						args[i] = "-addr=127.0.0.1:0"
 					}
 				}
 				var out, errb lockedBuf
-				done := make(chan int, 1)
+				done := make(chan struct{})
 				stops = append(stops, done)
-				go func(a []string) { done <- cmdSyncServeContext(ctx, a, &out, &errb) }(args[2:])
+				go func(a []string) {
+					defer close(done)
+					_ = cmdSyncServeContext(ctx, a, &out, &errb)
+				}(args[2:])
 				var addr string
-				for i := 0; i < 200 && addr == ""; i++ {
-					time.Sleep(25 * time.Millisecond)
-					if mm := regexp.MustCompile(`serving on (http://\S+)`).FindStringSubmatch(out.String()); mm != nil {
+				earlyExit := false
+				for i := 0; i < 400 && addr == "" && !earlyExit; i++ {
+					if mm := servingRe.FindStringSubmatch(out.String()); mm != nil {
 						addr = mm[1]
+						break
+					}
+					select {
+					case <-done:
+						earlyExit = true
+					case <-time.After(25 * time.Millisecond):
 					}
 				}
 				if addr == "" {
