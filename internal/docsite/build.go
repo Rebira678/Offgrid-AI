@@ -36,20 +36,32 @@ func LoadConfig(file string) (Config, error) {
 	if err := json.Unmarshal(b, &c); err != nil {
 		return Config{}, fmt.Errorf("docsite: %s: %w", file, err)
 	}
+	if err := validateConfig(&c, file); err != nil {
+		return Config{}, err
+	}
+	return c, nil
+}
+
+func validateConfig(c *Config, source string) error {
 	if c.Branch == "" {
 		c.Branch = "main"
 	}
+	if strings.TrimSpace(c.Title) == "" {
+		return fmt.Errorf("docsite: %s has an empty title", source)
+	}
 	seen := map[string]bool{}
 	for _, p := range c.Pages {
-		if p.Slug == "" || strings.ContainsAny(p.Slug, "/\\. ") || p.Title == "" || p.Src == "" || seen[p.Slug] {
-			return Config{}, fmt.Errorf("docsite: bad or repeated page %+v", p)
+		cleanSrc := path.Clean(filepath.ToSlash(p.Src))
+		if p.Slug == "" || strings.ContainsAny(p.Slug, "/\\. ") || strings.TrimSpace(p.Title) == "" ||
+			strings.TrimSpace(p.Src) == "" || cleanSrc == ".." || strings.HasPrefix(cleanSrc, "../") || path.IsAbs(cleanSrc) || seen[p.Slug] {
+			return fmt.Errorf("docsite: bad or repeated page %+v", p)
 		}
 		seen[p.Slug] = true
 	}
 	if len(c.Pages) == 0 {
-		return Config{}, fmt.Errorf("docsite: %s lists no pages", file)
+		return fmt.Errorf("docsite: %s lists no pages", source)
 	}
-	return c, nil
+	return nil
 }
 
 const css = `body{font:16px/1.6 system-ui,sans-serif;margin:0;color:#1b1f23;background:#fff}
@@ -66,9 +78,12 @@ blockquote{margin:1rem 0;padding:0 1rem;border-left:4px solid #d0d7de;color:#576
 // other file in the repo becomes a link to that file on the repository's website (or is left as it is when no
 // repo_url is set, which a link check will report). Returns the pages written.
 func Build(root string, cfg Config, out string) ([]string, error) {
+	if err := validateConfig(&cfg, "config"); err != nil {
+		return nil, err
+	}
 	bySrc := map[string]Page{}
 	for _, p := range cfg.Pages {
-		bySrc[path.Clean(p.Src)] = p
+		bySrc[path.Clean(filepath.ToSlash(p.Src))] = p
 	}
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return nil, err
@@ -76,27 +91,34 @@ func Build(root string, cfg Config, out string) ([]string, error) {
 	var written []string
 	copied := map[string]bool{}
 	for _, pg := range cfg.Pages {
-		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(pg.Src)))
+		cleanSrc := path.Clean(filepath.ToSlash(pg.Src))
+		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(cleanSrc)))
 		if err != nil {
 			return nil, fmt.Errorf("docsite: page %q: %w", pg.Slug, err)
 		}
-		srcDir := path.Dir(path.Clean(pg.Src))
+		srcDir := path.Dir(cleanSrc)
 		var imgErr error
 		mapLink := func(t string) string {
-			if t == "" || schemeRe.MatchString(t) || strings.HasPrefix(t, "//") || strings.HasPrefix(t, "#") {
+			if t == "" || schemeRe.MatchString(t) || strings.HasPrefix(t, "//") {
 				return t
+			}
+			if strings.HasPrefix(t, "#") {
+				return "#" + strings.ToLower(t[1:])
 			}
 			p, frag, hasFrag := strings.Cut(t, "#")
 			rel := path.Clean(path.Join(srcDir, p))
 			suffix := ""
 			if hasFrag {
-				suffix = "#" + frag
+				suffix = "#" + strings.ToLower(frag)
 			}
 			if sp, ok := bySrc[rel]; ok {
 				return sp.Slug + ".html" + suffix
 			}
+			if rel == ".." || strings.HasPrefix(rel, "../") || path.IsAbs(rel) {
+				return t
+			}
 			lower := strings.ToLower(rel)
-			for _, ext := range []string{".png", ".jpg", ".jpeg", ".gif", ".svg"} {
+			for _, ext := range []string{".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"} {
 				if strings.HasSuffix(lower, ext) {
 					if !copied[rel] {
 						copied[rel] = true
@@ -107,7 +129,7 @@ func Build(root string, cfg Config, out string) ([]string, error) {
 					return "files/" + rel
 				}
 			}
-			if cfg.RepoURL != "" && !strings.HasPrefix(rel, "../") {
+			if cfg.RepoURL != "" {
 				kind := "blob"
 				if fi, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); err == nil && fi.IsDir() {
 					kind = "tree"
