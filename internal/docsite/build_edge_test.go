@@ -181,3 +181,53 @@ func TestCheckLinksLinkedImagesAndBalancedParens(t *testing.T) {
 		t.Fatalf("expected 3 broken links, got %d: %v", len(probs), probs)
 	}
 }
+
+func TestBuildRejectsDirectInvalidConfig(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "a.md", "# A\n")
+	out := t.TempDir()
+	badConfigs := []Config{
+		{Title: "", Pages: []Page{{Slug: "a", Title: "A", Src: "a.md"}}},
+		{Title: "T", Pages: nil},
+		{Title: "T", Pages: []Page{{Slug: "../escape", Title: "A", Src: "a.md"}}},
+		{Title: "T", Pages: []Page{{Slug: "a", Title: "A", Src: "../outside.md"}}},
+	}
+	for i, cfg := range badConfigs {
+		if _, err := Build(root, cfg, out); err == nil {
+			t.Errorf("badConfig[%d] unexpectedly succeeded", i)
+		}
+	}
+}
+
+func TestBuildCopiesWebpDeduplicatesAndSortsProblems(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "docs/site/one.md", "# One\n\n![w](img.webp) ![w2](img.webp) [same](#one)\n")
+	write(t, root, "docs/site/two.md", "# Two\n\n[shared](img.webp) [dup](one.md#one)\n")
+	write(t, root, "docs/site/img.webp", "WEBP")
+	out := filepath.Join(t.TempDir(), "site")
+	cfg := Config{
+		Title: "T",
+		Pages: []Page{
+			{Slug: "one", Title: "One", Src: "docs/site/./one.md"},
+			{Slug: "two", Title: "Two", Src: "docs/site/two.md"},
+		},
+	}
+	pages, err := Build(root, cfg, out)
+	if err != nil || len(pages) != 2 {
+		t.Fatalf("Build failed: pages=%v err=%v", pages, err)
+	}
+	if _, err := os.Stat(filepath.Join(out, "files", "docs", "site", "img.webp")); err != nil {
+		t.Fatalf("webp asset not copied: %v", err)
+	}
+
+	// Verify Problem sorting across multiple files and missing explicit files.
+	write(t, root, "z.md", "\n\n[m2](nope2.md)\n[m1](nope1.md)\n")
+	write(t, root, "a.md", "[a1](nope0.md)\n")
+	probs := CheckLinks(root, []string{"z.md", "a.md", "missing_explicit.md"})
+	if len(probs) != 4 {
+		t.Fatalf("expected 4 problems, got %d: %v", len(probs), probs)
+	}
+	if probs[0].File != "a.md" || probs[1].File != "missing_explicit.md" || probs[2].File != "z.md" || probs[2].Line > probs[3].Line {
+		t.Fatalf("problems not deterministically sorted: %v", probs)
+	}
+}
