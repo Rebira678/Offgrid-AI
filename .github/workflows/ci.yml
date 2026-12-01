@@ -96,3 +96,26 @@ jobs:
           ./bin/offgrid version
           make web-check
           make tamper-demo
+
+  # Documentation is part of the product. Every link between our Markdown files must resolve (links
+  # to other websites are not checked: that needs the network), the commands in docs/site are run by the tests
+  # in the test job, and the site must build. The built site is kept for a week so a reviewer can open it.
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - name: links in every Markdown file resolve
+        run: go run ./cmd/docsite check
+      - name: build the site
+        run: go run ./cmd/docsite build -out site
+      - name: documented commands run
+        run: go test -count=1 -run 'TestDocumentedExamplesRun|TestQuickstartKeepsItsTestedCommands' ./cmd/offgrid
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docs-site
+          path: site
+          retention-days: 7
