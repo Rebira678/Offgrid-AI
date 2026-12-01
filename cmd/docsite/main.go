@@ -5,6 +5,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -16,17 +17,33 @@ import (
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
+const usageText = "usage: docsite build [-root DIR] [-config FILE] [-out DIR] | docsite check [-root DIR]"
+
 func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && (args[0] == "help" || args[0] == "-h" || args[0] == "--help") {
+		fmt.Fprintln(stdout, usageText)
+		return 0
+	}
 	if len(args) == 0 || (args[0] != "build" && args[0] != "check") {
-		fmt.Fprintln(stderr, "usage: docsite build [-config FILE] [-out DIR] | docsite check [-root DIR]")
+		fmt.Fprintln(stderr, usageText)
 		return 2
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	root := fs.String("root", ".", "the repo's top folder")
-	cfgPath := fs.String("config", "", "site description (default ROOT/docs/site/site.json)")
-	out := fs.String("out", "site", "where to write the site")
+	var cfgPath, out *string
+	if args[0] == "build" {
+		cfgPath = fs.String("config", "", "site description (default ROOT/docs/site/site.json)")
+		out = fs.String("out", "site", "where to write the site")
+	}
 	if err := fs.Parse(args[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(stderr, "unexpected argument %q\n%s\n", fs.Arg(0), usageText)
 		return 2
 	}
 	if args[0] == "check" {
