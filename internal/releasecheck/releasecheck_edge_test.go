@@ -146,10 +146,10 @@ func TestVerifyReleaseMocksRegexEscapeSpacesAndMissingCosign(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Empty PATH (except coreutils dir) without cosign -> actionable error.
-	binNoCosign := t.TempDir()
+	// Isolated PATH containing only sha256sum + sed (no cosign) -> actionable error.
+	binNoCosign := isolatedToolDir(t, "sha256sum", "sed")
 	cmd := exec.Command("/bin/bash", script, relDir, "v1.0.0")
-	cmd.Env = []string{"PATH=" + binNoCosign + ":/usr/bin:/bin", "LC_ALL=C"}
+	cmd.Env = []string{"PATH=" + binNoCosign, "LC_ALL=C"}
 	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "cosign is required") {
 		t.Fatalf("missing cosign error unexpected:\nerr=%v\n%s", err, out)
 	}
@@ -390,11 +390,26 @@ func TestVerifyReleasePartialDownloadAndFailureShortCircuits(t *testing.T) {
 	}
 
 	// 2. Passing cosign without gh skips step 3 cleanly and verifies only fileA.
-	binNoGH := t.TempDir()
-	os.WriteFile(filepath.Join(binNoGH, "cosign"), []byte("#!/usr/bin/env bash\nexit 0\n"), 0o755)
+	binNoGH := isolatedToolDir(t, "sha256sum", "sed")
+	os.WriteFile(filepath.Join(binNoGH, "cosign"), []byte("#!/bin/sh\nexit 0\n"), 0o755)
 	cmd = exec.Command("/bin/bash", script, relDir, "v1.0.0-beta.2")
-	cmd.Env = []string{"PATH=" + binNoGH + ":/usr/bin:/bin", "LC_ALL=C"}
+	cmd.Env = []string{"PATH=" + binNoGH, "LC_ALL=C"}
 	if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "verified") || !strings.Contains(string(out), "skipped:") {
 		t.Fatalf("partial download without gh failed: %v\n%s", err, out)
 	}
+}
+
+func isolatedToolDir(t *testing.T, tools ...string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, name := range tools {
+		p, err := exec.LookPath(name)
+		if err != nil {
+			t.Fatalf("LookPath(%q): %v", name, err)
+		}
+		if err := os.Symlink(p, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
 }
