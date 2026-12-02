@@ -3,17 +3,70 @@
   "repo_url": "https://github.com/Rebira678/Offgrid-AI",
   "branch": "main",
   "pages": [
-    {"slug": "index", "title": "Start here", "src": "docs/site/index.md"},
-    {"slug": "install", "title": "Install", "src": "docs/site/install.md"},
-    {"slug": "quickstart", "title": "Quickstart: a synced pair", "src": "docs/site/quickstart.md"},
-    {"slug": "concepts", "title": "Concepts", "src": "docs/site/concepts.md"},
-    {"slug": "security", "title": "Security model", "src": "docs/site/security.md"},
-    {"slug": "operations", "title": "Running a node", "src": "docs/operations.md"},
-    {"slug": "observability", "title": "Observability", "src": "docs/observability.md"},
-    {"slug": "runbook", "title": "Alert runbook", "src": "docs/runbook.md"},
-    {"slug": "troubleshooting", "title": "Troubleshooting", "src": "docs/site/troubleshooting.md"},
-    {"slug": "api", "title": "HTTP API", "src": "docs/api/README.md"},
-    {"slug": "threat-model", "title": "Threat model", "src": "docs/threat-model.md"},
-    {"slug": "architecture", "title": "Architecture", "src": "ARCHITECTURE.md"}
+    {
+      "slug": "index",
+      "title": "Start here",
+      "src": "docs/site/index.md"
+    },
+    {
+      "slug": "install",
+      "title": "Install",
+      "src": "docs/site/install.md"
+    },
+    {
+      "slug": "quickstart",
+      "title": "Quickstart: a synced pair",
+      "src": "docs/site/quickstart.md"
+    },
+    {
+      "slug": "concepts",
+      "title": "Concepts",
+      "src": "docs/site/concepts.md"
+    },
+    {
+      "slug": "security",
+      "title": "Security model",
+      "src": "docs/site/security.md"
+    },
+    {
+      "slug": "operations",
+      "title": "Running a node",
+      "src": "docs/operations.md"
+    },
+    {
+      "slug": "releasing",
+      "title": "Releases and verifying them",
+      "src": "docs/releasing.md"
+    },
+    {
+      "slug": "observability",
+      "title": "Observability",
+      "src": "docs/observability.md"
+    },
+    {
+      "slug": "runbook",
+      "title": "Alert runbook",
+      "src": "docs/runbook.md"
+    },
+    {
+      "slug": "troubleshooting",
+      "title": "Troubleshooting",
+      "src": "docs/site/troubleshooting.md"
+    },
+    {
+      "slug": "api",
+      "title": "HTTP API",
+      "src": "docs/api/README.md"
+    },
+    {
+      "slug": "threat-model",
+      "title": "Threat model",
+      "src": "docs/threat-model.md"
+    },
+    {
+      "slug": "architecture",
+      "title": "Architecture",
+      "src": "ARCHITECTURE.md"
+    }
   ]
 }
