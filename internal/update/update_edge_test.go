@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -302,6 +304,66 @@ func TestCheckSecurityBoundariesAndClientPreservation(t *testing.T) {
 	if _, err := Check(context.Background(), "1.0.0", redirSrv.URL+"/userinfo", redirSrv.Client()); err == nil || !strings.Contains(err.Error(), "redirect") {
 		t.Fatalf("redirect with userinfo should be refused: %v", err)
 	}
+}
+
+func TestParseAndCheckConcurrencyAndHTTPStatusEdgeCases(t *testing.T) {
+	// NUL, CR, non-ASCII digits, and multi-part leading zeroes must fail.
+	for _, bad := range []string{
+		"1.2.3\x00",
+		"1.2.\r3",
+		"١.٢.٣",
+		"1.0.0-0.01",
+		"1.0.0-alpha-1.",
+		"1.0.0-alpha..1",
+	} {
+		if _, err := Parse(bad); err == nil {
+			t.Errorf("Parse(%q) unexpectedly succeeded", bad)
+		}
+	}
+	if v, err := Parse("1.0.0-0.0"); err != nil || v.Pre != "0.0" {
+		t.Fatalf("Parse(1.0.0-0.0) = %+v, %v", v, err)
+	}
+
+	// Non-200 HTTP codes (204, 304, 429) must return clear error.
+	for _, code := range []int{http.StatusNoContent, http.StatusNotModified, http.StatusTooManyRequests} {
+		s := serve(t, code, `{"tag_name":"v2.0.0"}`)
+		_, err := Check(context.Background(), "1.0.0", s.URL, nil)
+		s.Close()
+		if err == nil {
+			t.Errorf("HTTP %d should fail", code)
+		}
+	}
+
+	// Pre-canceled context never touches server.
+	var hits atomic.Int32
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Write([]byte(`{"tag_name":"v2.0.0"}`))
+	}))
+	defer s.Close()
+	cctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := Check(cctx, "1.0.0", s.URL, nil); err == nil {
+		t.Fatal("canceled context succeeded")
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("canceled context still hit server %d times", hits.Load())
+	}
+
+	// Concurrent Check calls under -race with shared *http.Client.
+	shared := &http.Client{}
+	var wg sync.WaitGroup
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			res, err := Check(context.Background(), "1.0.0", s.URL, shared)
+			if err != nil || res.Status != "newer" {
+				t.Errorf("concurrent Check failed: %+v %v", res, err)
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 func BenchmarkParseAndCompare(b *testing.B) {
