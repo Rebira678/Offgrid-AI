@@ -269,3 +269,132 @@ func TestDebSmokeInvalidInputsAndDocsiteConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestReleasePipelineContractAndRealStampedBinaryEndToEnd(t *testing.T) {
+	// 1. GoReleaser and release.yml must agree on maintainer, tarball naming, and checksums.
+	gr := read(t, ".goreleaser.yaml")
+	if strings.Contains(gr, "invalid.example") {
+		t.Fatal(".goreleaser.yaml still contains placeholder email invalid.example")
+	}
+	for _, want := range []string{
+		`name_template: "offgrid-v{{ .Version }}-linux-{{ .Arch }}"`,
+		`wrap_in_directory: true`,
+		`file_name_template: "offgrid_{{ .Version }}_{{ .Arch }}"`,
+		`prerelease: auto`,
+		`-buildvcs=false`,
+	} {
+		if !strings.Contains(gr, want) {
+			t.Errorf(".goreleaser.yaml missing %s", want)
+		}
+	}
+	rel := read(t, ".github/workflows/release.yml")
+	for _, want := range []string{
+		`offgrid-"${GITHUB_REF_NAME}"-linux-amd64.tar.gz`,
+		`/tmp/offgrid-"${GITHUB_REF_NAME}"-linux-amd64/offgrid version`,
+		`subject-checksums: dist/SHA256SUMS`,
+		`scripts/repro-check.sh --against "/tmp/pub/offgrid-${tag}-linux-amd64.tar.gz" --version "${tag#v}"`,
+	} {
+		if !strings.Contains(rel, want) {
+			t.Errorf(".github/workflows/release.yml missing %s", want)
+		}
+	}
+
+	if testing.Short() {
+		return
+	}
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("no go tool")
+	}
+
+	// 2. Build a real binary stamped with v1.0.0-beta.2 flags, run smoke commands on it,
+	//    package it in the GoReleaser layout, and verify scripts/repro-check.sh --against succeeds!
+	work := t.TempDir()
+	bin := filepath.Join(work, "offgrid")
+	const testVer = "1.0.0-beta.2"
+	buildCmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags", "-s -w -X main.version="+testVer, "-o", bin, "./cmd/offgrid")
+	buildCmd.Dir = root
+	buildCmd.Env = append(os.Environ(), "CGO_ENABLED=1")
+	if out, err := buildCmd.CombinedOutput(); err != nil {
+		t.Fatalf("stamped build failed: %v\n%s", err, out)
+	}
+
+	if out, err := exec.Command(bin, "version").CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "offgrid "+testVer {
+		t.Fatalf("stamped offgrid version = %q (%v), want %q", out, err, "offgrid "+testVer)
+	}
+	dbPath := filepath.Join(work, "smoke.db")
+	if out, err := exec.Command(bin, "exec", "-db", dbPath, `{"intent":"create_task","title":"pre-tag smoke","site":"1"}`).CombinedOutput(); err != nil || !strings.Contains(string(out), "Created T1") {
+		t.Fatalf("stamped exec failed: %v\n%s", err, out)
+	}
+	bakDir := filepath.Join(work, "bak")
+	if out, err := exec.Command(bin, "backup", "create", "-db", dbPath, "-out", bakDir).CombinedOutput(); err != nil {
+		t.Fatalf("stamped backup create failed: %v\n%s", err, out)
+	}
+	if out, err := exec.Command(bin, "backup", "verify", bakDir).CombinedOutput(); err != nil || !strings.Contains(string(out), "ok:") {
+		t.Fatalf("stamped backup verify failed: %v\n%s", err, out)
+	}
+
+	// Pack into GoReleaser tarball structure and verify repro-check.sh --against passes byte-identically.
+	archive := filepath.Join(work, "offgrid-v"+testVer+"-linux-amd64.tar.gz")
+	binBytes, err := os.ReadFile(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Create(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gz := gzip.NewWriter(f)
+	tw := tar.NewWriter(gz)
+	if err := tw.WriteHeader(&tar.Header{Name: "offgrid-v" + testVer + "-linux-amd64/offgrid", Mode: 0o755, Size: int64(len(binBytes))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(binBytes); err != nil {
+		t.Fatal(err)
+	}
+	tw.Close()
+	gz.Close()
+	f.Close()
+
+	reproScript, _ := filepath.Abs(filepath.Join(root, "scripts", "repro-check.sh"))
+	if out, err := exec.Command("bash", reproScript, "--version", testVer, "--against", archive).CombinedOutput(); err != nil || !strings.Contains(string(out), "reproducible: byte-identical") {
+		t.Fatalf("repro-check.sh --against real archive failed: %v\n%s", err, out)
+	}
+}
+
+func TestVerifyReleasePartialDownloadAndFailureShortCircuits(t *testing.T) {
+	script, _ := filepath.Abs(filepath.Join(root, "scripts", "verify-release.sh"))
+	relDir := t.TempDir()
+	os.WriteFile(filepath.Join(relDir, "fileA.tar.gz"), []byte("alpha"), 0o600)
+	// fileB.tar.gz is listed in SHA256SUMS, but intentionally not downloaded (--ignore-missing).
+	sumCmd := exec.Command("sha256sum", "fileA.tar.gz")
+	sumCmd.Dir = relDir
+	sumA, err := sumCmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(relDir, "SHA256SUMS"), append(sumA, []byte(strings.Repeat("a", 64)+"  fileB.tar.gz\n")...), 0o600)
+	os.WriteFile(filepath.Join(relDir, "SHA256SUMS.sigstore.json"), []byte("{}"), 0o600)
+
+	// 1. Failing cosign must stop before running gh attestation verify.
+	binFailCosign := t.TempDir()
+	ghMarker := filepath.Join(t.TempDir(), "gh.ran")
+	os.WriteFile(filepath.Join(binFailCosign, "cosign"), []byte("#!/usr/bin/env bash\nexit 1\n"), 0o755)
+	os.WriteFile(filepath.Join(binFailCosign, "gh"), []byte("#!/usr/bin/env bash\ntouch \""+ghMarker+"\"\n"), 0o755)
+	cmd := exec.Command("bash", script, relDir, "v1.0.0-beta.2")
+	cmd.Env = append(os.Environ(), "PATH="+binFailCosign+":"+os.Getenv("PATH"))
+	if _, err := cmd.CombinedOutput(); err == nil {
+		t.Fatal("verify-release passed when cosign failed")
+	}
+	if _, err := os.Stat(ghMarker); err == nil {
+		t.Fatal("gh ran even though cosign failed")
+	}
+
+	// 2. Passing cosign without gh skips step 3 cleanly and verifies only fileA.
+	binNoGH := t.TempDir()
+	os.WriteFile(filepath.Join(binNoGH, "cosign"), []byte("#!/usr/bin/env bash\nexit 0\n"), 0o755)
+	cmd = exec.Command("/bin/bash", script, relDir, "v1.0.0-beta.2")
+	cmd.Env = []string{"PATH=" + binNoGH + ":/usr/bin:/bin", "LC_ALL=C"}
+	if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "verified") || !strings.Contains(string(out), "skipped:") {
+		t.Fatalf("partial download without gh failed: %v\n%s", err, out)
+	}
+}
