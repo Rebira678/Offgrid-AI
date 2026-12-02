@@ -123,6 +123,8 @@ func runIn(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return cmdHealth(args[1:], stdout, stderr)
 	case "doctor":
 		return cmdDoctor(args[1:], stdout, stderr)
+	case "update":
+		return cmdUpdate(args[1:], stdout, stderr)
 	case "ca":
 		return cmdCA(args[1:], stdout, stderr)
 	case "identity":
@@ -183,6 +185,7 @@ Usage:
   offgrid fault  serve|set|show   break the network on purpose: -fault-latency/-drop/-partition/-file/-schedule on net and agent -route
   offgrid queue  [-q FILE] enqueue|list|stats|claim|done|fail|retry|jitter   the durable job queue
   (exec and agent take -db FILE, or $OFFGRID_DB, to keep tasks between runs)
+  offgrid update check [-url URL] [-json] [-timeout 10s]             ask whether a newer release exists (never downloads)
   offgrid version
 
 Flags go before the prompt. With no PROMPT, ask reads it from standard input:
