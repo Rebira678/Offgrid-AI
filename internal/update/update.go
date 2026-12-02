@@ -3,10 +3,20 @@
 package update
 
 import (
-import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
 	"strings"
+	"time"
+	"unicode"
 )
+
 // DefaultURL is where releases are published.
 const DefaultURL = "https://api.github.com/repos/Rebira678/Offgrid-AI/releases/latest"
 
@@ -176,4 +186,112 @@ func Compare(a, b Version) int {
 		}
 	}
 	return 0
+}
+
+// Result is the answer.
+type Result struct {
+	Current string `json:"current"`
+	Latest  string `json:"latest"`
+	URL     string `json:"url"`
+	// Status is "newer" (an update exists), "current" or "ahead" (this build is newer than the latest release).
+	Status string `json:"status"`
+}
+
+type release struct {
+	Tag        string `json:"tag_name"`
+	URL        string `json:"html_url"`
+	Prerelease bool   `json:"prerelease"`
+	Draft      bool   `json:"draft"`
+}
+
+// Check asks url (a GitHub "latest release" document) what the newest release is. Only https is allowed, or http
+// to this machine (for tests). Nothing is written, and the answer is reduced to a version and a link.
+func Check(ctx context.Context, current, apiURL string, hc *http.Client) (Result, error) {
+	cur, err := Parse(current)
+	if err != nil {
+		return Result{}, err
+	}
+	u, err := url.Parse(apiURL)
+	if err != nil {
+		return Result{}, fmt.Errorf("update: bad URL: %w", err)
+	}
+	if u.Host == "" || u.User != nil || (u.Scheme != "https" && !(u.Scheme == "http" && isLoopback(u.Hostname()))) {
+		return Result{}, errors.New("update: the release URL must be https")
+	}
+	if hc == nil {
+		hc = &http.Client{Timeout: 10 * time.Second}
+	}
+	hc2 := *hc
+	hc2.Jar = nil // never send or keep cookies
+	hc2.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if req.URL.Scheme != "https" || req.URL.Host == "" || req.URL.User != nil || len(via) > 3 {
+			return errors.New("update: refusing to follow that redirect")
+		}
+		return nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
+	if err != nil {
+		return Result{}, err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "offgrid-update-check") // no version, no machine id
+	resp, err := hc2.Do(req)
+	if err != nil {
+		return Result{}, fmt.Errorf("update: could not reach the release server: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return Result{}, fmt.Errorf("update: the release server answered %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	if err != nil {
+		return Result{}, fmt.Errorf("update: unreadable answer: %w", err)
+	}
+	if len(body) > maxBody {
+		return Result{}, errors.New("update: unreadable answer: release document too large")
+	}
+	body = bytes.TrimSpace(body)
+	var r release
+	if err := json.Unmarshal(body, &r); err != nil {
+		return Result{}, fmt.Errorf("update: unreadable answer: %w", err)
+	}
+	if r.Draft || r.Prerelease {
+		return Result{}, errors.New("update: the latest release is a draft or pre-release; not offering it")
+	}
+	latest, err := Parse(r.Tag)
+	if err != nil {
+		return Result{}, err
+	}
+	res := Result{Current: strings.TrimPrefix(strings.TrimSpace(current), "v"), Latest: strings.TrimPrefix(strings.TrimSpace(r.Tag), "v"), URL: safeLink(r.URL)}
+	switch Compare(cur, latest) {
+	case -1:
+		res.Status = "newer"
+	case 0:
+		res.Status = "current"
+	default:
+		res.Status = "ahead"
+	}
+	return res, nil
+}
+
+// safeLink keeps only a clean https link without userinfo, control/space or format chars, so a hostile answer cannot spoof output.
+func safeLink(s string) string {
+	for _, r := range s {
+		if r <= 0x20 || unicode.IsControl(r) || unicode.IsSpace(r) || unicode.In(r, unicode.Cf) {
+			return ""
+		}
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return ""
+	}
+	return s
+}
+
+func isLoopback(h string) bool {
+	if strings.EqualFold(h, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }
