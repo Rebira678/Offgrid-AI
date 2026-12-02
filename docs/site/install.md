@@ -17,14 +17,15 @@ make build && make test
 
 ## Option 2: a release
 
-Tagged releases carry a Linux binary for amd64 and arm64 and a `SHA256SUMS` file. Check the sum before you run it:
+Tagged releases carry a tarball and a `.deb` for Linux amd64 and arm64, a `SHA256SUMS` file, a signature on it, and a software bill of materials for each file. Check before you run, then install:
 
 ```bash
-sha256sum -c --ignore-missing SHA256SUMS
+scripts/verify-release.sh DIR vX.Y.Z          # checksums, signature, provenance
 tar xzf offgrid-vX.Y.Z-linux-amd64.tar.gz && ./offgrid-vX.Y.Z-linux-amd64/offgrid version
+# or: sudo dpkg -i offgrid_X.Y.Z_amd64.deb
 ```
 
-Signed artifacts, a software bill of materials and `.deb` packages are planned and not yet published. Until they are, the checksum proves the file is the one that was uploaded, not who built it.
+What the checks prove and do not prove, and how to look for a newer version (`offgrid update check`, which only tells you), are in [Releases and verifying them](../releasing.md). Nothing here has been published yet: the release workflow has never run.
 
 ## Check the machine
 
