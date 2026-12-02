@@ -36,6 +36,10 @@ const metricsHelp = `offgrid metrics: numbers about this node, in Prometheus tex
 Tasks' text is never in a metric, and a label can only take a value from a short fixed list (or a peer's host:port,
 at most 16 peers). See docs/runbook.md.`
 
+// metricsDisk replaces the free-space probe; nil means the real one. Tests set it so they do not depend on how full
+// the disk of the machine running them is.
+var metricsDisk func(dir string) (free, total uint64, err error)
+
 type metricsFlags struct {
 	db, queue, syncDir *string
 	th                 telemetry.Thresholds
@@ -60,7 +64,7 @@ func (m *metricsFlags) config(stderr io.Writer) (telemetry.Config, bool) {
 	if q == "" {
 		q = filepath.Join(filepath.Dir(*m.db), "queue.db")
 	}
-	return telemetry.Config{DB: *m.db, Queue: q, SyncDir: *m.syncDir, Version: version, Thresholds: m.th, Started: time.Now()}, true
+	return telemetry.Config{DB: *m.db, Queue: q, SyncDir: *m.syncDir, Version: version, Thresholds: m.th, Started: time.Now(), Disk: metricsDisk}, true
 }
 
 func cmdMetrics(args []string, stdout, stderr io.Writer) int {
