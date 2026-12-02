@@ -2,12 +2,14 @@ package update
 
 import (
 	"context"
+	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 )
-
 
 func TestParseRejectsMalformedAndInjectionTags(t *testing.T) {
 	bad := []string{
@@ -165,3 +167,154 @@ func TestCheckRedirectsAndLoopbackVariants(t *testing.T) {
 	}
 }
 
+func TestCompareBigNumericSymmetryAndAlphanumericOrder(t *testing.T) {
+	// Numeric pre-release identifiers larger than int64 must still compare numerically.
+	order := []string{
+		"1.0.0-99999999999999999999",
+		"1.0.0-100000000000000000000",
+		"1.0.0-1a",
+		"1.0.0-alpha",
+		"1.0.0-alpha.1",
+		"1.0.0-alpha.beta",
+	}
+	for i := range order {
+		for j := range order {
+			a, err := Parse(order[i])
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := Parse(order[j])
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := 0
+			if i < j {
+				want = -1
+			} else if i > j {
+				want = 1
+			}
+			if got := Compare(a, b); got != want {
+				t.Errorf("Compare(%s, %s) = %d, want %d", order[i], order[j], got, want)
+			}
+		}
+	}
+
+	// Structs built without Parse must still satisfy Compare(a,b) == -Compare(b,a).
+	a := Version{1, 0, 0, "01"}
+	b := Version{1, 0, 0, "1"}
+	ab, ba := Compare(a, b), Compare(b, a)
+	if ab == 0 || ab != -ba {
+		t.Fatalf("antisymmetry broken for leading zeros: Compare(01,1)=%d Compare(1,01)=%d", ab, ba)
+	}
+}
+
+func TestCheckSecurityBoundariesAndClientPreservation(t *testing.T) {
+	// 1. Initial URL with userinfo is refused before any network request is made.
+	for _, u := range []string{
+		"https://secret:token@127.0.0.1:1/latest",
+		"http://user@127.0.0.1:1/latest",
+	} {
+		if _, err := Check(context.Background(), "1.0.0", u, nil); err == nil {
+			t.Errorf("Check accepted URL with userinfo: %s", u)
+		}
+	}
+
+	// 2. Caller's *http.Client is not mutated and cookies in its Jar are never sent.
+	jar, _ := cookiejar.New(nil)
+	var srvURL string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if c := r.Header.Get("Cookie"); c != "" {
+			t.Errorf("unexpected cookie sent: %q", c)
+		}
+		w.Write([]byte(`{"tag_name":"v1.1.0","html_url":"https://github.com/o/r\u202espoof"}`))
+	}))
+	defer srv.Close()
+	srvURL = srv.URL
+	u, _ := url.Parse(srvURL)
+	jar.SetCookies(u, []*http.Cookie{{Name: "session", Value: "secret"}})
+
+	origRedirect := func(req *http.Request, via []*http.Request) error { return nil }
+	hc := &http.Client{Jar: jar, CheckRedirect: origRedirect}
+	res, err := Check(context.Background(), "1.0.0", srvURL, hc)
+	if err != nil {
+		t.Fatalf("Check failed: %v", err)
+	}
+	if res.URL != "" {
+		t.Fatalf("bidi override link should be stripped, got %q", res.URL)
+	}
+	if hc.Jar != jar || hc.CheckRedirect == nil {
+		t.Fatal("Check mutated caller's http.Client")
+	}
+
+	// 3. IPv6 loopback ([::1]) accepted cleanly when host supports IPv6.
+	if ln6, err := net.Listen("tcp6", "[::1]:0"); err == nil {
+		s6 := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Write([]byte(`{"tag_name":"v1.1.0","html_url":"https://github.com/o/r"}`))
+		}))
+		s6.Listener = ln6
+		s6.Start()
+		res6, err6 := Check(context.Background(), "1.0.0", s6.URL, nil)
+		s6.Close()
+		if err6 != nil || res6.Status != "newer" {
+			t.Fatalf("IPv6 loopback check failed (%s): %+v %v", s6.URL, res6, err6)
+		}
+	}
+
+	// 4. Trailing JSON garbage and >1MiB documents (even with valid leading JSON) are rejected.
+	for name, body := range map[string]string{
+		"trailing garbage": `{"tag_name":"v2.0.0"} trailing`,
+		"oversized tail":   `{"tag_name":"v2.0.0"}` + strings.Repeat(" ", maxBody),
+		"json null":        `null`,
+		"empty":            ``,
+	} {
+		badSrv := serve(t, 200, body)
+		_, err := Check(context.Background(), "1.0.0", badSrv.URL, nil)
+		badSrv.Close()
+		if err == nil {
+			t.Errorf("%s was unexpectedly accepted", name)
+		}
+	}
+
+	// 5. Exactly 3 HTTPS redirects succeed; HTTPS redirect containing userinfo is rejected.
+	var hops int
+	var redirSrv *httptest.Server
+	redirSrv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/userinfo":
+			http.Redirect(w, r, strings.Replace(redirSrv.URL, "https://", "https://u:p@", 1)+"/done", http.StatusFound)
+		case "/hop0":
+			hops++
+			http.Redirect(w, r, redirSrv.URL+"/hop1", http.StatusFound)
+		case "/hop1":
+			hops++
+			http.Redirect(w, r, redirSrv.URL+"/hop2", http.StatusFound)
+		case "/hop2":
+			hops++
+			http.Redirect(w, r, redirSrv.URL+"/done", http.StatusFound)
+		default:
+			w.Write([]byte(`{"tag_name":"v1.2.0","html_url":"https://github.com/o/r"}`))
+		}
+	}))
+	defer redirSrv.Close()
+	if res, err := Check(context.Background(), "1.0.0", redirSrv.URL+"/hop0", redirSrv.Client()); err != nil || res.Latest != "1.2.0" || hops != 3 {
+		t.Fatalf("3-hop HTTPS redirect failed: res=%+v err=%v hops=%d", res, err, hops)
+	}
+	if _, err := Check(context.Background(), "1.0.0", redirSrv.URL+"/userinfo", redirSrv.Client()); err == nil || !strings.Contains(err.Error(), "redirect") {
+		t.Fatalf("redirect with userinfo should be refused: %v", err)
+	}
+}
+
+func BenchmarkParseAndCompare(b *testing.B) {
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		v1, err := Parse("v1.12.3-rc.10+build.42")
+		if err != nil {
+			b.Fatal(err)
+		}
+		v2, err := Parse("1.12.3-rc.2")
+		if err != nil {
+			b.Fatal(err)
+		}
+		_ = Compare(v1, v2)
+	}
+}
