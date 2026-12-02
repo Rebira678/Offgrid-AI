@@ -64,3 +64,22 @@ jobs:
         with:
           subject-checksums: dist/SHA256SUMS
 
+  # A second, independent build of the same tag on a fresh machine. It must give byte-identical binaries, and the
+  # job fails (after the release exists) if it does not: a release that cannot be rebuilt is worth knowing about.
+  reproduce:
+    needs: release
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+      - name: rebuild amd64 and compare with the published archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          gh release download "$tag" --pattern "offgrid-${tag}-linux-amd64.tar.gz" --dir /tmp/pub
+          scripts/repro-check.sh --against "/tmp/pub/offgrid-${tag}-linux-amd64.tar.gz" --version "${tag#v}"
