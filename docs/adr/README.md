@@ -24,6 +24,7 @@ One file per decision that is expensive to reverse: what was chosen, what was re
 | [019](019-stable-api-v1-webhooks-csv.md) | Stable `/v1` API with an enforced OpenAPI contract; webhooks and CSV import stay `/v0`; no API tokens; hooks set only from the command line | Day 53 (built; no outside user yet) |
 | [020](020-operations-backup-restore-upgrade-safety.md) | Verified backup folders; restore never deletes; upgrades copy first; golden databases per schema; support bundles are counts, not text | Day 54 (built; not run on a real device) |
 | [021](021-observability-hand-written-metrics.md) | Metrics written by hand in Prometheus text; closed label sets; alerts evaluated on the node, one runbook section each; log keys fixed; nothing leaves the device | Day 55 (built; not run on a real device or scraped by a real Prometheus) |
+| [022](022-release-engineering.md) | GoReleaser with cross-compiled cgo, keyless cosign signature on the checksums, SBOM, provenance, pinned actions, a .deb that starts nothing, an update check that only tells | Day 57 (config written; GoReleaser, cosign, syft and the workflow have never run) |
 
 ## Decisions in the plan that have no record yet
 
