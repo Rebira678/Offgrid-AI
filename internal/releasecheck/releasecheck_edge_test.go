@@ -108,8 +108,8 @@ func TestWorkflowInvariantsAndEvalHistoryForceAdd(t *testing.T) {
 	}
 
 	gov := read(t, ".github/workflows/govulncheck.yml")
-	if strings.Contains(gov, "govulncheck@latest") {
-		t.Error("govulncheck.yml must pin govulncheck to an explicit version tag")
+	if strings.Contains(gov, "govulncheck@latest") || strings.Contains(gov, "govulncheck@v1.1.4") {
+		t.Error("govulncheck.yml must pin a Go 1.27-compatible govulncheck version tag (not @latest or stale @v1.1.4)")
 	}
 }
 
