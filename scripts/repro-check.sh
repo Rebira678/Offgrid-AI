@@ -33,7 +33,7 @@ build() { # build N subdir: copy the tree to a different path and build there
   local sub="$T/$1/$2"
   mkdir -p "$sub"
   tar --exclude=.git --exclude=bin --exclude=dist --exclude=site --exclude='*.zip' --exclude='*.deb' --exclude=./offgrid --exclude=cmd/offgrid/offgrid -cf - . | tar -xf - -C "$sub"
-  (cd "$sub" && CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X main.version=$VER" -o "$T/$1/offgrid" ./cmd/offgrid)
+  (cd "$sub" && CGO_ENABLED=1 go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$VER" -o "$T/$1/offgrid" ./cmd/offgrid)
 }
 # Use distinct path lengths so -trimpath / CGO prefix mapping is genuinely exercised.
 build one a
