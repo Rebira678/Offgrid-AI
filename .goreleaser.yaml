@@ -1,0 +1,39 @@
+# Day 57. Run by .github/workflows/release.yml on a tag. Locally:
+#   goreleaser release --snapshot --clean --skip=sbom,sign     (builds everything, publishes nothing)
+# GoReleaser 2.11.2 (pinned in the workflow).
+version: 2
+project_name: offgrid
+
+before:
+  hooks:
+    - go mod verify
+
+builds:
+  - id: offgrid
+    main: ./cmd/offgrid
+    binary: offgrid
+    # SQLite is compiled in, so this needs cgo. arm64 is cross-compiled with gcc-aarch64-linux-gnu on an Ubuntu
+    # 22.04 runner, so both builds link against glibc 2.35 and run on 22.04 / Debian 12 and newer.
+    env:
+      - CGO_ENABLED=1
+      - CC={{ if eq .Arch "arm64" }}aarch64-linux-gnu-gcc{{ else }}gcc{{ end }}
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+    # Fixed file times, so two builds of the same commit give the same bytes in the archive too.
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: tarball
+    formats: [tar.gz]
+    name_template: "offgrid-v{{ .Version }}-linux-{{ .Arch }}"
+    wrap_in_directory: true
+    files:
+      - LICENSE
+      - README.md
+      - docs/operations.md
+      - docs/runbook.md
+      - docs/releasing.md
+
