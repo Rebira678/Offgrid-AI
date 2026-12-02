@@ -181,3 +181,23 @@ func TestHealthExitCodesAndJSON(t *testing.T) {
 	}
 }
 
+func TestHealthSeesAFullDisk(t *testing.T) {
+	t.Setenv("OFFGRID_DB", "")
+	db := opsDB(t)
+	prev := metricsDisk
+	metricsDisk = func(string) (uint64, uint64, error) { return 1 << 30, 100 << 30, nil }
+	t.Cleanup(func() { metricsDisk = prev })
+	code, out, _ := runCLI(t, "", "health", "-db", db)
+	if code != 1 || !strings.Contains(out, "FIRING disk_nearly_full") || !strings.Contains(out, "runbook.md#disk_nearly_full") {
+		t.Fatalf("%d\n%s", code, out)
+	}
+	code, jsonOut, _ := runCLI(t, "", "health", "-json", "-db", db)
+	if code != 1 || !strings.Contains(jsonOut, `"ok":false`) || !strings.Contains(jsonOut, `"alert":"disk_nearly_full"`) {
+		t.Fatalf("json %d\n%s", code, jsonOut)
+	}
+	// Disk probe error must fail closed/safe without panicking or reporting disk_nearly_full.
+	metricsDisk = func(string) (uint64, uint64, error) { return 0, 0, io.ErrUnexpectedEOF }
+	if code, out, _ := runCLI(t, "", "health", "-db", db); code != 0 || !strings.Contains(out, "ok") {
+		t.Fatalf("disk probe error handling unexpected: %d\n%s", code, out)
+	}
+}
