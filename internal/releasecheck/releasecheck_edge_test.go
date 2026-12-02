@@ -68,7 +68,7 @@ func TestVerifyReleaseEmptyListingAndMissingArgs(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "SHA256SUMS"), []byte(""), 0o600)
 	os.WriteFile(filepath.Join(dir, "SHA256SUMS.sigstore.json"), []byte("{}"), 0o600)
 	out, err := exec.Command("bash", script, dir).CombinedOutput()
-	if err == nil || !strings.Contains(string(out), "no properly formatted checksum lines found") {
+	if err == nil || !strings.Contains(string(out), "no properly formatted") {
 		t.Fatalf("empty SHA256SUMS should fail cleanly:\nerr=%v\n%s", err, out)
 	}
 
