@@ -18,7 +18,16 @@ import (
 	"offgrid/internal/telemetry"
 )
 
+// roomyDisk makes the disk probe report plenty of space for the rest of the test.
+func roomyDisk(t *testing.T) {
+	t.Helper()
+	prev := metricsDisk
+	metricsDisk = func(string) (uint64, uint64, error) { return 500 << 30, 1000 << 30, nil }
+	t.Cleanup(func() { metricsDisk = prev })
+}
+
 func TestBrokenSyncTripsTheAlertInTheRunbookAndRecovers(t *testing.T) {
+	roomyDisk(t)
 	t.Setenv("OFFGRID_DB", "")
 	dir := t.TempDir()
 	key := filepath.Join(dir, "key")
@@ -149,6 +158,7 @@ func TestMetricsServeRefusesOffMachineAndSharedPorts(t *testing.T) {
 }
 
 func TestHealthExitCodesAndJSON(t *testing.T) {
+	roomyDisk(t)
 	t.Setenv("OFFGRID_DB", "")
 	db := opsDB(t)
 	if code, out, _ := runCLI(t, "", "health", "-db", db); code != 0 || !strings.Contains(out, "ok") {
@@ -170,3 +180,4 @@ func TestHealthExitCodesAndJSON(t *testing.T) {
 		t.Fatal(code)
 	}
 }
+
