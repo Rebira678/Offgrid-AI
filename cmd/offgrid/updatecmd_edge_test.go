@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -139,5 +140,42 @@ func TestUpdateCLIStatusesAndHostilePayloads(t *testing.T) {
 		if err := json.Unmarshal([]byte(out), &doc); err != nil || doc["status"] != tc.status || doc["current"] != version || doc["url"] != "https://github.com/o/r" {
 			t.Fatalf("%s bad json doc %q (%v)", tc.status, out, err)
 		}
+		if strings.Count(out, "\n") != 1 {
+			t.Fatalf("%s json should be single-line: %q", tc.status, out)
+		}
 	}
+}
+
+func TestUpdateCLIConcurrencyAndURLValidation(t *testing.T) {
+	// Invalid duration and non-loopback/userinfo URLs rejected cleanly.
+	if code, _, _ := runCLI(t, "", "update", "check", "-timeout", "not-a-duration"); code != 2 {
+		t.Fatalf("bad -timeout duration exited %d, want 2", code)
+	}
+	for _, badURL := range []string{
+		"http://10.0.0.1/latest",
+		"https://user:pass@github.com/o/r",
+		"file:///etc/hosts",
+	} {
+		if code, out, _ := runCLI(t, "", "update", "check", "-url", badURL); code != 1 || out != "" {
+			t.Errorf("%s: code=%d out=%q, want code=1 empty stdout", badURL, code, out)
+		}
+	}
+
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"tag_name":"v99.0.0","html_url":"https://github.com/o/r"}`))
+	}))
+	defer s.Close()
+
+	var wg sync.WaitGroup
+	for i := 0; i < 12; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			code, out, errOut := runCLI(t, "", "update", "check", "-json", "-url", s.URL)
+			if code != 0 || !strings.Contains(out, `"latest":"99.0.0"`) {
+				t.Errorf("concurrent CLI failed: code=%d out=%q err=%q", code, out, errOut)
+			}
+		}()
+	}
+	wg.Wait()
 }
