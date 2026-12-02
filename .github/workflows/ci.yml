@@ -120,3 +120,14 @@ jobs:
           path: site
           retention-days: 7
 
+  # Day 57: the release build must be reproducible. Two builds from copies of the tree at different paths must give
+  # the same bytes (same runner image, same Go version). If this fails, a release cannot be rebuilt and checked.
+  repro:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+      - run: scripts/repro-check.sh
