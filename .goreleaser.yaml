@@ -37,3 +37,69 @@ archives:
       - docs/runbook.md
       - docs/releasing.md
 
+nfpms:
+  - id: deb
+    package_name: offgrid
+    formats: [deb]
+    file_name_template: "offgrid_{{ .Version }}_{{ .Arch }}"
+    maintainer: Rebira Adugna <rebikman9@gmail.com>
+    description: Offline-first agent runtime
+    license: See LICENSE
+    homepage: https://github.com/Rebira678/Offgrid-AI
+    section: utils
+    priority: optional
+    # glibc 2.35 is what the binary is linked against.
+    dependencies:
+      - libc6 (>= 2.35)
+    # The package installs the program and its documentation and nothing else. It starts no service and creates no
+    # user: a node needs certificates first, and `offgrid init` writes the unit files for the person who has them.
+    contents:
+      - src: LICENSE
+        dst: /usr/share/doc/offgrid/LICENSE
+      - src: README.md
+        dst: /usr/share/doc/offgrid/README.md
+      - src: docs/operations.md
+        dst: /usr/share/doc/offgrid/operations.md
+      - src: docs/runbook.md
+        dst: /usr/share/doc/offgrid/runbook.md
+      - src: docs/releasing.md
+        dst: /usr/share/doc/offgrid/releasing.md
+
+checksum:
+  name_template: SHA256SUMS
+  algorithm: sha256
+
+# A software bill of materials for each archive and package, made by syft (installed by the workflow).
+sboms:
+  - id: archives
+    artifacts: archive
+    documents: ["{{ .ArtifactName }}.spdx.json"]
+    cmd: syft
+    args: ["$artifact", "--output", "spdx-json=$document"]
+  - id: packages
+    artifacts: package
+    documents: ["{{ .ArtifactName }}.spdx.json"]
+    cmd: syft
+    args: ["$artifact", "--output", "spdx-json=$document"]
+
+# Keyless signature of the checksum file, which covers every other file. The identity is this repository's release
+# workflow, recorded in the public Sigstore log; there is no private key to lose or leak.
+signs:
+  - id: checksums
+    cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sigstore.json"
+    args: ["sign-blob", "--yes", "--bundle=${signature}", "${artifact}"]
+    output: true
+
+release:
+  github:
+    owner: Rebira678
+    name: Offgrid-AI
+  prerelease: auto
+
+changelog:
+  use: github-native
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-snapshot-{{ .ShortCommit }}"
