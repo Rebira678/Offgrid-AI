@@ -94,3 +94,67 @@ func TestShortRehearsalIsNotFailedOnATrend(t *testing.T) {
 	}
 }
 
+func TestSyncVerdictCLIHelpAndUsageErrors(t *testing.T) {
+	for _, helpArgs := range [][]string{
+		{"sync", "verdict", "-h"},
+		{"sync", "verdict", "--help"},
+		{"sync", "verdict", "help"},
+		{"sync", "verdict", "-db", "a.db", "-h"},
+	} {
+		code, out, errOut := runCLI(t, "", helpArgs...)
+		if code != 0 || !strings.Contains(out+errOut, "sync verdict") {
+			t.Errorf("%v: code=%d out=%q err=%q", helpArgs, code, out, errOut)
+		}
+	}
+
+	for _, badArgs := range [][]string{
+		{"sync", "verdict", "-db", "a.db", "b.db"},
+		{"sync", "verdict", "-min-duration", "0"},
+		{"sync", "verdict", "-min-duration", "-5s"},
+		{"sync", "verdict", "-unknown"},
+	} {
+		if code, _, _ := runCLI(t, "", badArgs...); code != 2 {
+			t.Errorf("%v: exited %d, want 2", badArgs, code)
+		}
+	}
+
+	_, out, errOut := runCLI(t, "", "sync", "-h")
+	if !strings.Contains(out+errOut, "sync verdict") {
+		t.Fatalf("sync help missing sync verdict:\n%s%s", out, errOut)
+	}
+
+	// Zero DBs -> exit 2.
+	if code, _, _ := runCLI(t, "", "sync", "verdict"); code != 2 {
+		t.Fatalf("zero DBs exited %d, want 2", code)
+	}
+
+	// Equal op counts with differing task titles -> exit 1 (SOAK FAILED).
+	d := t.TempDir()
+	d1, d2 := filepath.Join(d, "d1.db"), filepath.Join(d, "d2.db")
+	runCLI(t, "", "exec", "-db", d1, `{"intent":"create_task","title":"one"}`)
+	runCLI(t, "", "exec", "-db", d2, `{"intent":"create_task","title":"two"}`)
+	if code, out, _ := runCLI(t, "", "sync", "verdict", "-db", d1, "-db", d2); code != 1 || !strings.Contains(out, "SOAK FAILED") {
+		t.Fatalf("divergent equal-op DBs: code=%d\n%s", code, out)
+	}
+
+	// Missing DB file -> exit 1 (SOAK FAILED).
+	if code, out, _ := runCLI(t, "", "sync", "verdict", "-db", d1, "-db", filepath.Join(d, "nope.db")); code != 1 || !strings.Contains(out, "SOAK FAILED") {
+		t.Fatalf("missing DB: code=%d\n%s", code, out)
+	}
+
+	// Missing stats or short pprof dir without -allow-short -> exit 1.
+	b, _ := os.ReadFile(d1)
+	d1Copy := filepath.Join(d, "d1copy.db")
+	os.WriteFile(d1Copy, b, 0o600)
+	if code, out, _ := runCLI(t, "", "sync", "verdict", "-db", d1, "-db", d1Copy, "-stats", filepath.Join(d, "missing.stats")); code != 1 || !strings.Contains(out, "SOAK FAILED") {
+		t.Fatalf("missing stats: code=%d\n%s", code, out)
+	}
+	pprofDir := filepath.Join(d, "pprof")
+	os.MkdirAll(pprofDir, 0o755)
+	for i := 0; i < 6; i++ {
+		os.WriteFile(filepath.Join(pprofDir, fmt.Sprintf("goroutine-%03d.txt", i)), []byte(fmt.Sprintf("goroutine profile: total %d\n", 10+i*4)), 0o600)
+	}
+	if code, out, _ := runCLI(t, "", "sync", "verdict", "-db", d1, "-db", d1Copy, "-pprof-dir", pprofDir); code != 1 || !strings.Contains(out, "grew by") {
+		t.Fatalf("leaking pprof dir: code=%d\n%s", code, out)
+	}
+}
