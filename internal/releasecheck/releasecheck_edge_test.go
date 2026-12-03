@@ -265,6 +265,9 @@ func TestDebSmokeInvalidInputsAndDocsiteConfig(t *testing.T) {
 	siteCfg := read(t, "docs/site/site.json")
 	for _, want := range []string{
 		`"slug": "releasing"`, `"src": "docs/releasing.md"`,
+		`"slug": "pilot-guide"`, `"src": "docs/pilot/guide.md"`,
+		`"slug": "report-a-bug"`, `"src": "docs/pilot/report-a-bug.md"`,
+		`"slug": "data-collected"`, `"src": "docs/pilot/data-collected.md"`,
 	} {
 		if !strings.Contains(siteCfg, want) {
 			t.Errorf("docs/site/site.json missing %s", want)
