@@ -64,12 +64,16 @@ rand() { echo $((${1} + RANDOM % (${2} - ${1} + 1))); }   # rand LOW HIGH
 run() { if [ "$DRYRUN" = 1 ]; then say "[dry run] $*"; else bash -c "$*" >>"$log" 2>&1 || say "command failed: $*"; fi; }
 nap() { if [ "$DRYRUN" = 1 ]; then :; else sleep "$1"; fi; }
 
+# sig SIGNAL: send SIGNAL to every process whose command line matches the target, except this script and its ancestors.
 sig() {
-  local pids p n=0
-  pids="$(pgrep -f -- "$PATTERN" 2>/dev/null | grep -vx -e "$$" -e "$PPID" || true)"
+  local pids p n=0 skip="" cur="$$"
+  while [ -n "$cur" ] && [ "$cur" -gt 1 ]; do
+    skip="$skip -e $cur"
+    cur="$(ps -o ppid= -p "$cur" 2>/dev/null | tr -d ' ' || true)"
+  done
+  pids="$(pgrep -f -- "$PATTERN" 2>/dev/null | grep -vx $skip || true)"
   for p in $pids; do kill "-$1" "$p" 2>/dev/null && n=$((n + 1)); done
   [ "$n" -gt 0 ]
-}
 }
 
 # Whatever happens, a stopped process is continued, the network is back, and the clock is put right.
