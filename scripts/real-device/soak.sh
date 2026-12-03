@@ -17,7 +17,14 @@
 #   WRITE_EVERY=3             seconds between writes
 #   PROFILE=light             node profile for the process under test: light, full or auto (Day 51)
 #   MAX_RSS_MIB=128           memory budget: the soak fails if RSS ever peaked above it (default: none)
-#   PPROF=127.0.0.1:6060      serve pprof on this machine while it runs (heap/goroutine profiles on demand)
+#   PPROF=127.0.0.1:6060      serve pprof on this machine while it runs, and (Day 58) save a goroutine and a heap
+#                             snapshot into soak-ROLE-STAMP.pprof/ every PPROF_EVERY seconds (default 3600)
+#   SUPERVISE=1               restart the server / sync loop if it dies (kill -9, crash), as systemd Restart=always
+#                             would; the chaos script kills them on purpose. 0 turns it off.
+#
+# Day 58: the soak also writes soak-ROLE-STAMP.ledger, one line per write the device ACKNOWLEDGED. After both sides
+# are stopped and a last sync is done, `offgrid sync verdict` checks the ledgers against both databases. See
+# docs/pilot/soak-runbook.md for the 72-hour procedure and scripts/real-device/chaos.sh for the faults.
 #
 # The key file is the SAME shared key on both machines (openssl rand -hex 32).
 # Sync is signed, not encrypted: use a network you trust.
@@ -28,6 +35,8 @@ MIN_DURATION="${MIN_DURATION:-10m}"
 WRITE_EVERY="${WRITE_EVERY:-3}"
 PROFILE="${PROFILE:-full}"
 MAX_RSS_MIB="${MAX_RSS_MIB:-0}"
+SUPERVISE="${SUPERVISE:-1}"
+PPROF_EVERY="${PPROF_EVERY:-3600}"
 nodeflags=(-profile "$PROFILE")
 [ -n "${PPROF:-}" ] && nodeflags+=(-pprof "$PPROF")
 
@@ -53,6 +62,8 @@ secs="$(to_seconds "$dur")"
 stamp="$(date +%Y%m%d-%H%M%S)"
 stats="soak-$role-$stamp.stats"
 log="soak-$role-$stamp.log"
+ledger="soak-$role-$stamp.ledger"
+: >"$ledger"
 echo "== Checkpoint 1 soak: $role, $dur. Samples: $stats. Log: $log"
 "$OFFGRID" version | head -1 | tee -a "$log"
 uname -srm | tee -a "$log"
@@ -69,8 +80,28 @@ writer() {  # every WRITE_EVERY seconds: a task, and a note on the previous one
   local end=$((SECONDS + secs)) i=0
   while [ "$SECONDS" -lt "$end" ]; do
     i=$((i + 1))
-    "$OFFGRID" exec -db "$db" "{\"intent\":\"create_task\",\"title\":\"$role soak $i\",\"priority\":\"medium\"}" >/dev/null || echo "write $i failed" >>"$log"
+    # Only a write the program acknowledged (exit 0) goes in the ledger: those are the ones that must never be lost.
+    if "$OFFGRID" exec -db "$db" "{\"intent\":\"create_task\",\"title\":\"$role soak $i\",\"priority\":\"medium\"}" >/dev/null; then
+      echo "$role soak $i" >>"$ledger"
+    else
+      echo "write $i failed" >>"$log"
+    fi
     sleep "$WRITE_EVERY"
+  done
+}
+
+# supervise NAME CMD...: run CMD; if it exits before the soak is over, say so and start it again.
+supervise() {
+  local name="$1"; shift
+  local end=$((SECONDS + secs + 30)) rc
+  while [ "$SECONDS" -lt "$end" ]; do
+    # timeout stops the process at the end of the soak with SIGINT (a clean stop); a crash or kill -9 before then
+    # ends the process early and the loop starts it again.
+    rc=0; timeout -s INT "$((end - SECONDS))s" "$@" >>"$log" 2>&1 || rc=$?
+    [ "$SUPERVISE" = 1 ] || break
+    { [ "$rc" = 0 ] || [ "$rc" = 124 ] || [ "$rc" = 130 ]; } && break
+    echo "$(date -u +%FT%TZ) $name exited with $rc; restarting in 2s" | tee -a "$log"
+    sleep 2
   done
 }
 
@@ -81,18 +112,20 @@ trap cleanup EXIT
 if [ "$role" = node ]; then
   # The node serves; its own writer runs beside it. -create: the database is new.
   "$OFFGRID" exec -db "$db" '{"intent":"create_task","title":"node soak start"}' >/dev/null
-  "$OFFGRID" sync serve -db "$db" -addr 0.0.0.0:7878 -key-file "$key" -stats "$stats" -stats-every 10s "${nodeflags[@]}" >>"$log" 2>&1 &
+  supervise serve "$OFFGRID" sync serve -db "$db" -addr "${LISTEN:-0.0.0.0:7878}" -key-file "$key" -stats "$stats" -stats-every 10s "${nodeflags[@]}" &
   pids+=($!)
   sleep 2
   writer
   # Leave the server up a little longer so the laptop can finish its last round.
   sleep 20
-  kill -INT "${pids[0]}"; wait "${pids[0]}" 2>/dev/null || true
+  for p in "${pids[@]}"; do pkill -INT -P "$p" 2>/dev/null || true; kill "$p" 2>/dev/null || true; done
+  wait 2>/dev/null || true
   pids=()
 else
   "$OFFGRID" exec -db "$db" '{"intent":"create_task","title":"laptop soak start"}' >/dev/null
-  "$OFFGRID" sync run -db "$db" -peer "$peer" -key-file "$key" -every 2s -for "$dur" -stats "$stats" -stats-every 10s "${nodeflags[@]}" >>"$log" 2>&1 &
+  supervise run "$OFFGRID" sync run -db "$db" -peer "$peer" -key-file "$key" -every 2s -stats "$stats" -stats-every 10s "${nodeflags[@]}" &
   runpid=$!
+  pids+=($runpid)
   writer
   wait "$runpid" || echo "sync run exited non-zero (see $log)" | tee -a "$log"
   # One quiet round so nothing written in the last moment is left behind.
@@ -106,5 +139,8 @@ echo "(compare the state hash line with the other machine's: they must be identi
 "$OFFGRID" store -db "$db" verify 2>&1 | tee -a "$log"
 rc=0
 "$OFFGRID" sync stats -min-duration "$MIN_DURATION" -max-rss "$MAX_RSS_MIB" "$stats" 2>&1 | tee -a "$log" || rc=$?
-echo "Paste the lines above into docs/checkpoint1-report.md. Keep $stats and $log."
+echo "Ledger: $ledger ($(grep -c . "$ledger") acknowledged writes). Snapshots: $(ls "$pprofdir" 2>/dev/null | wc -l) files in $pprofdir."
+echo "Next, with both sides stopped and one last 'sync once' done:"
+echo "  offgrid sync verdict -db NODE.db -db LAPTOP.db -ledger node.ledger -ledger laptop.ledger -stats node.stats -stats laptop.stats"
+echo "Keep $stats, $ledger, $log and $pprofdir."
 exit "$rc"
