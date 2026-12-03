@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -160,5 +161,29 @@ func TestBuildIsReproducible(t *testing.T) {
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "reproducible: byte-identical") {
 		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// Day 58: releases must be built with a supported Go (1.22 is end of life), and the reproducibility check must use
+// the same toolchain as the release it checks.
+func TestReleaseToolchainIsSupportedAndSharedWithTheReproCheck(t *testing.T) {
+	re := regexp.MustCompile(`go-version: "(1\.\d+\.\d+)"`)
+	rel := re.FindAllStringSubmatch(read(t, ".github/workflows/release.yml"), -1)
+	if len(rel) != 3 {
+		t.Fatalf("release.yml pins %d Go versions, want one per job (3)", len(rel))
+	}
+	ci := read(t, ".github/workflows/ci.yml")
+	repro := re.FindStringSubmatch(ci[strings.Index(ci, "\n  repro:"):])
+	if repro == nil {
+		t.Fatal("the repro job does not pin a Go version")
+	}
+	for _, m := range append(rel, repro) {
+		minor, _ := strconv.Atoi(strings.Split(m[1], ".")[1])
+		if minor < 24 {
+			t.Errorf("Go %s is not a supported release toolchain", m[1])
+		}
+		if m[1] != rel[0][1] {
+			t.Errorf("toolchains differ: %s and %s", m[1], rel[0][1])
+		}
 	}
 }
