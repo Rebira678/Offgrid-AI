@@ -2,12 +2,15 @@ package soak
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	_ "github.com/mattn/go-sqlite3"
 
 	"offgrid/internal/store/sqlstore"
 	"offgrid/internal/task"
@@ -238,3 +241,123 @@ func TestVerdictJudgesHourlyPprofSnapshots(t *testing.T) {
 	}
 }
 
+func TestVerdictFailurePathsAndEdgeCases(t *testing.T) {
+	d := t.TempDir()
+	a, b := filepath.Join(d, "a.db"), filepath.Join(d, "b.db")
+	mkDB(t, a, "soak 1", "soak 2")
+	cp(t, a, b)
+
+	// 1. Zero DBs rejected.
+	if _, err := Verdict(context.Background(), VerdictInput{}); err == nil {
+		t.Fatal("zero DBs accepted")
+	}
+
+	// 2. Equal op counts (1 vs 1) with DIFFERENT content/StateHash must fail.
+	eqA, eqB := filepath.Join(d, "eqA.db"), filepath.Join(d, "eqB.db")
+	mkDB(t, eqA, "alpha")
+	mkDB(t, eqB, "beta")
+	if r, err := Verdict(context.Background(), VerdictInput{DBs: []string{eqA, eqB}}); err != nil || !r.Failed {
+		t.Fatalf("equal op counts with different StateHash passed:\n%s", r.Format())
+	} else if c := find(r, "state hash"); c == nil || c.OK || !strings.Contains(c.Detail, "differ") {
+		t.Fatalf("unexpected state hash check result: %+v", c)
+	}
+
+	// 3. Soft-deleted task still listed in ledger as acknowledged must fail as MISSING.
+	delDB := filepath.Join(d, "del.db")
+	st, err := sqlstore.Open(context.Background(), delDB, sqlstore.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, _, err := st.Create(context.Background(), task.NewTask{Title: "deleted task", Priority: task.PriorityLow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteTask(context.Background(), created.ID); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	delCopy := filepath.Join(d, "delCopy.db")
+	cp(t, delDB, delCopy)
+	ledDel := wf(t, d, "del.ledger", "deleted task\n")
+	if r, _ := Verdict(context.Background(), VerdictInput{DBs: []string{delDB, delCopy}, Ledgers: []string{ledDel}}); !r.Failed {
+		t.Fatalf("soft-deleted acknowledged task was not caught:\n%s", r.Format())
+	}
+
+	// 4. Corrupt / non-SQLite DB fails cleanly without panicking.
+	badDB := wf(t, d, "corrupt.db", "not a sqlite database")
+	if r, err := Verdict(context.Background(), VerdictInput{DBs: []string{a, badDB}, Verify: true}); err != nil || !r.Failed {
+		t.Fatalf("corrupt DB passed or errored unexpectedly: err=%v\n%s", err, r.Format())
+	}
+
+	// 5. Valid SQLite DB missing Offgrid schema fails cleanly.
+	noSchema := filepath.Join(d, "noschema.db")
+	rawSQL, err := sql.Open("sqlite3", noSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = rawSQL.Exec(`CREATE TABLE dummy(x INT);`)
+	rawSQL.Close()
+	if r, err := Verdict(context.Background(), VerdictInput{DBs: []string{a, noSchema}}); err != nil || !r.Failed {
+		t.Fatalf("schema-less DB passed:\n%s", r.Format())
+	}
+
+	// 6. Multiple ledgers: CRLF + whitespace + duplicates in first pass, missing write in second fails!
+	ledOK := wf(t, d, "ok.ledger", "  soak 1 \r\n\nsoak 2\r\nsoak 1\r\n")
+	ledMissing := wf(t, d, "bad.ledger", "soak 1\nmissing-1\nmissing-2\nmissing-3\nmissing-4\nmissing-5\nmissing-6\n")
+	r, err := Verdict(context.Background(), VerdictInput{DBs: []string{a, b}, Ledgers: []string{ledOK, ledMissing}})
+	if err != nil || !r.Failed {
+		t.Fatalf("second ledger missing writes passed:\n%s", r.Format())
+	}
+	if !strings.Contains(r.Format(), "6 of 7 acknowledged writes are MISSING") {
+		t.Fatalf("expected truncated MISSING summary:\n%s", r.Format())
+	}
+
+	// 7. Missing and malformed stats files fail cleanly without halting other checks.
+	badStats := wf(t, d, "bad.stats", "{not json\n")
+	r, err = Verdict(context.Background(), VerdictInput{
+		DBs:     []string{a, b},
+		Stats:   []string{filepath.Join(d, "missing.stats"), badStats},
+		Ledgers: []string{ledOK},
+		Verify:  true,
+	})
+	if err != nil || !r.Failed {
+		t.Fatalf("bad/missing stats passed:\n%s", r.Format())
+	}
+	if c := find(r, "integrity a.db"); c == nil || !c.OK {
+		t.Fatalf("other checks should still run when stats fail:\n%s", r.Format())
+	}
+
+	// 8. Pprof edge cases: end spike ignored, exact boundary passes, +1 over boundary fails, junk files skipped.
+	mkPprof := func(name string, vals []int) string {
+		dir := filepath.Join(d, name)
+		os.MkdirAll(dir, 0o755)
+		wf(t, dir, "heap-000.pb.gz", "binary")
+		wf(t, dir, "goroutine-000-junk.txt", "no header here")
+		for i, v := range vals {
+			wf(t, dir, fmt.Sprintf("goroutine-%03d.txt", i+1), prof(v))
+		}
+		return dir
+	}
+	spikeVals := []int{10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 99}
+	if r, _ := Verdict(context.Background(), VerdictInput{DBs: []string{a, b}, PprofDirs: []string{mkPprof("spike", spikeVals)}, Limits: DefaultLimits}); r.Failed {
+		t.Fatalf("single end burst should not fail pprof:\n%s", r.Format())
+	}
+	exactBoundary := []int{10, 10, 10, 10, 10, 10, 15, 15, 15}
+	if r, _ := Verdict(context.Background(), VerdictInput{DBs: []string{a, b}, PprofDirs: []string{mkPprof("exact", exactBoundary)}, Limits: DefaultLimits}); r.Failed {
+		t.Fatalf("growth equal to MaxGoroutineGrowth should pass:\n%s", r.Format())
+	}
+	overBoundary := []int{10, 10, 10, 10, 10, 10, 16, 16, 16}
+	if r, _ := Verdict(context.Background(), VerdictInput{DBs: []string{a, b}, PprofDirs: []string{mkPprof("over", overBoundary)}, Limits: DefaultLimits}); !r.Failed {
+		t.Fatalf("growth exceeding MaxGoroutineGrowth passed:\n%s", r.Format())
+	}
+	if r, _ := Verdict(context.Background(), VerdictInput{DBs: []string{a, b}, PprofDirs: []string{filepath.Join(d, "no-such-pprof-dir")}, Limits: DefaultLimits}); !r.Failed {
+		t.Fatal("missing pprof dir passed when AllowShort=false")
+	}
+
+	// 9. Pre-canceled context returns failed verdict cleanly.
+	cctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if r, _ := Verdict(cctx, VerdictInput{DBs: []string{a, b}, Verify: true}); !r.Failed {
+		t.Fatalf("canceled context unexpectedly passed:\n%s", r.Format())
+	}
+}
