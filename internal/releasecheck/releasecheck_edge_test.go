@@ -96,7 +96,7 @@ func TestDebSmokeArgumentValidation(t *testing.T) {
 
 func TestWorkflowInvariantsAndEvalHistoryForceAdd(t *testing.T) {
 	ci := read(t, ".github/workflows/ci.yml")
-	for _, want := range []string{"-timeout=20m", "repro:", "ubuntu-22.04", "go-version-file: go.mod", "scripts/repro-check.sh"} {
+	for _, want := range []string{"-timeout=20m", "repro:", "ubuntu-22.04", `go-version: "1.24.7"`, "scripts/repro-check.sh"} {
 		if !strings.Contains(ci, want) {
 			t.Errorf("ci.yml missing %q", want)
 		}
@@ -263,7 +263,9 @@ func TestDebSmokeInvalidInputsAndDocsiteConfig(t *testing.T) {
 	}
 
 	siteCfg := read(t, "docs/site/site.json")
-	for _, want := range []string{`"slug": "releasing"`, `"src": "docs/releasing.md"`} {
+	for _, want := range []string{
+		`"slug": "releasing"`, `"src": "docs/releasing.md"`,
+	} {
 		if !strings.Contains(siteCfg, want) {
 			t.Errorf("docs/site/site.json missing %s", want)
 		}
