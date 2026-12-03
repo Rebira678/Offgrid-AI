@@ -54,6 +54,21 @@
       "src": "docs/site/troubleshooting.md"
     },
     {
+      "slug": "pilot-guide",
+      "title": "Pilot guide",
+      "src": "docs/pilot/guide.md"
+    },
+    {
+      "slug": "report-a-bug",
+      "title": "Report a bug",
+      "src": "docs/pilot/report-a-bug.md"
+    },
+    {
+      "slug": "data-collected",
+      "title": "What data is collected",
+      "src": "docs/pilot/data-collected.md"
+    },
+    {
       "slug": "api",
       "title": "HTTP API",
       "src": "docs/api/README.md"
