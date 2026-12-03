@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version-file: go.mod
+          go-version: "1.24.7"   # a supported Go (1.22 is end of life); the version the tests ran on
       - run: go test -count=1 -timeout=20m ./...
 
   release:
@@ -40,7 +40,7 @@ jobs:
           fetch-depth: 0   # the changelog and the commit timestamp need history
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version-file: go.mod
+          go-version: "1.24.7"   # a supported Go (1.22 is end of life); the version the tests ran on
       - name: cross compiler for arm64
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
       - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
@@ -74,7 +74,7 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version-file: go.mod
+          go-version: "1.24.7"   # a supported Go (1.22 is end of life); the version the tests ran on
       - name: rebuild amd64 and compare with the published archive
         env:
           GH_TOKEN: ${{ github.token }}
