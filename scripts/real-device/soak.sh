@@ -105,6 +105,20 @@ supervise() {
   done
 }
 
+# Hourly profiles from the process's pprof port, if one was asked for.
+pprofdir="soak-$role-$stamp.pprof"
+snapshots() {
+  [ -n "${PPROF:-}" ] || return 0
+  mkdir -p "$pprofdir"
+  local n=0
+  while true; do
+    printf -v nn '%03d' "$n"
+    curl -fsS --max-time 20 "http://$PPROF/debug/pprof/goroutine?debug=1" -o "$pprofdir/goroutine-$nn.txt" 2>>"$log" || echo "pprof snapshot $nn failed (server restarting?)" >>"$log"
+    curl -fsS --max-time 30 "http://$PPROF/debug/pprof/heap" -o "$pprofdir/heap-$nn.pb.gz" 2>>"$log" || true
+    n=$((n + 1))
+    sleep "$PPROF_EVERY"
+  done
+}
 pids=()
 cleanup() { for p in "${pids[@]:-}"; do kill "$p" 2>/dev/null || true; done; }
 trap cleanup EXIT
@@ -114,6 +128,7 @@ if [ "$role" = node ]; then
   "$OFFGRID" exec -db "$db" '{"intent":"create_task","title":"node soak start"}' >/dev/null
   supervise serve "$OFFGRID" sync serve -db "$db" -addr "${LISTEN:-0.0.0.0:7878}" -key-file "$key" -stats "$stats" -stats-every 10s "${nodeflags[@]}" &
   pids+=($!)
+  snapshots & pids+=($!)
   sleep 2
   writer
   # Leave the server up a little longer so the laptop can finish its last round.
@@ -126,6 +141,7 @@ else
   supervise run "$OFFGRID" sync run -db "$db" -peer "$peer" -key-file "$key" -every 2s -stats "$stats" -stats-every 10s "${nodeflags[@]}" &
   runpid=$!
   pids+=($runpid)
+  snapshots & pids+=($!)
   writer
   wait "$runpid" || echo "sync run exited non-zero (see $log)" | tee -a "$log"
   # One quiet round so nothing written in the last moment is left behind.
