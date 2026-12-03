@@ -29,6 +29,7 @@ const syncHelp = `offgrid sync exchanges tasks with another replica over HTTP.
   offgrid sync run     -db FILE [-create] -peer URL [-every 2s] [-for D] ...    keep syncing; survives the network going away
   offgrid sync summary -db FILE
   offgrid sync enroll  -peer URL -invite LINK -label NAME   join a membership with a one-time invite (on the new device; needs its own key)
+  offgrid sync verdict -db A -db B [-ledger F]  the end of a chaos soak: replicas equal, no lost writes, integrity (see offgrid sync verdict -h)
   offgrid sync stats   FILE                                  judge a soak: did memory or goroutines grow? (serve and run write FILE with -stats FILE)
 
 once and run take the -fault-* flags (see "offgrid fault"), so the connection can
@@ -69,8 +70,10 @@ func cmdSync(args []string, stdout, stderr io.Writer) int {
 		return cmdSyncStats(args[1:], stdout, stderr)
 	case "enroll":
 		return cmdSyncEnroll(args[1:], stdout, stderr)
+	case "verdict":
+		return cmdSyncVerdict(args[1:], stdout, stderr)
 	}
-	fmt.Fprintf(stderr, "error: unknown sync command %q (serve, once, run, summary, stats or enroll)\n", args[0])
+	fmt.Fprintf(stderr, "error: unknown sync command %q (serve, once, run, summary, stats, verdict or enroll)\n", args[0])
 	return 2
 }
 
