@@ -163,3 +163,92 @@ func TestChaosNeverTargetsItself(t *testing.T) {
 	}
 }
 
+func TestChaosNoMatchAndSignalTrapRestoresPausedTarget(t *testing.T) {
+	needTools(t)
+
+	// 1. Pattern matching zero processes must not abort under set -euo pipefail.
+	out, err := runChaos(t, []string{"TARGET=no-such-offgrid-proc-xyz-999", "ACTIONS=restart", "MIN_GAP=1", "MAX_GAP=1"}, "3s")
+	if err != nil || !strings.Contains(out, "nothing matched") || !strings.Contains(out, "chaos finished") {
+		t.Fatalf("unmatched target failed:\nerr=%v\n%s", err, out)
+	}
+
+	// 2. Compound duration dry-run works cleanly.
+	if out, err := runChaos(t, []string{"DRYRUN=1", "MIN_GAP=1", "MAX_GAP=5"}, "1m2s"); err != nil || !strings.Contains(out, "chaos finished") {
+		t.Fatalf("compound duration dry-run failed: %v\n%s", err, out)
+	}
+
+	// 3. Killing chaos.sh with SIGTERM mid-pause must trigger trap restore and SIGCONT the target.
+	if _, err := os.Stat("/proc/self/stat"); err != nil {
+		t.Skip("no /proc")
+	}
+	target := startTarget(t, "chaos-test-trap-restore")
+	state := func() string {
+		b, _ := os.ReadFile("/proc/" + itoa(target.Process.Pid) + "/stat")
+		f := strings.Fields(string(b))
+		if len(f) < 3 {
+			return "?"
+		}
+		return f[2]
+	}
+	abs, _ := filepath.Abs(filepath.Join("..", "..", "scripts", "real-device", "chaos.sh"))
+	dir := t.TempDir()
+	c := exec.Command("bash", abs, "30s")
+	c.Dir = dir
+	c.Env = append(os.Environ(), "TARGET=chaos-test-trap-restore", "ACTIONS=pause", "MIN_GAP=1", "MAX_GAP=1", "PAUSE_MIN=20", "PAUSE_MAX=20")
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Process.Kill(); _ = c.Wait() }()
+
+	paused := false
+	for i := 0; i < 80; i++ {
+		if state() == "T" {
+			paused = true
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !paused {
+		t.Fatal("target did not enter stopped state T")
+	}
+	if err := c.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Wait()
+
+	resumed := false
+	for i := 0; i < 40; i++ {
+		if s := state(); s != "T" && s != "?" {
+			resumed = true
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !resumed {
+		t.Fatalf("trap did not resume stopped target on SIGTERM (state=%s)", state())
+	}
+}
+
+func TestSoakScriptRejectsBadUsageAndInvalidDurations(t *testing.T) {
+	abs, err := filepath.Abs(filepath.Join("..", "..", "scripts", "real-device", "soak.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("bash", "-n", abs).CombinedOutput(); err != nil {
+		t.Fatalf("soak.sh syntax error: %v\n%s", err, out)
+	}
+	for _, args := range [][]string{
+		{},
+		{"bogus"},
+		{"node"},
+		{"node", "a.db"},
+		{"laptop", "a.db", "key"},
+		{"node", "a.db", "key", "0s"},
+		{"node", "a.db", "key", "tomorrow"},
+		{"laptop", "a.db", "key", "http://127.0.0.1:1", "-5s"},
+	} {
+		if out, err := exec.Command("bash", append([]string{abs}, args...)...).CombinedOutput(); err == nil {
+			t.Errorf("soak.sh %v unexpectedly succeeded:\n%s", args, out)
+		}
+	}
+}
