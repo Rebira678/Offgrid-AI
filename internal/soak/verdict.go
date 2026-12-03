@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"offgrid/internal/store/sqlstore"
@@ -155,6 +157,10 @@ func Verdict(ctx context.Context, in VerdictInput) (VerdictReport, error) {
 		}
 		rep.add("memory and goroutines "+filepath.Base(sp), ok, "%s", d)
 	}
+	for _, dir := range in.PprofDirs {
+		ok, d := pprofGrowth(dir, in.Limits, in.AllowShort)
+		rep.add("pprof goroutines "+filepath.Base(dir), ok, "%s", d)
+	}
 	return rep, nil
 }
 
@@ -219,3 +225,46 @@ func verifyDB(ctx context.Context, path string) (bool, string) {
 	return true, fmt.Sprintf("%d ops: chain, signatures and view agree", r.Ops)
 }
 
+var profRe = regexp.MustCompile(`goroutine profile: total (\d+)`)
+
+// pprofGrowth reads goroutine-*.txt files (the output of /debug/pprof/goroutine?debug=1), oldest first by name.
+func pprofGrowth(dir string, lim Limits, allowShort bool) (bool, string) {
+	files, _ := filepath.Glob(filepath.Join(dir, "goroutine-*.txt"))
+	sort.Strings(files)
+	var counts []int
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		if m := profRe.FindStringSubmatch(string(b)); m != nil {
+			n, _ := strconv.Atoi(m[1])
+			counts = append(counts, n)
+		}
+	}
+	if len(counts) < 4 {
+		return allowShort, fmt.Sprintf("only %d snapshot(s) with a count: not enough to judge (hourly snapshots over 72 h give 72)", len(counts))
+	}
+	// The baseline is the early steady level (after warm-up), the end is the median of the last three snapshots
+	// (one burst at the very end is not a leak). A slow climb shows as the gap between the two.
+	skip := int(float64(len(counts)) * lim.WarmUp)
+	if skip < 0 {
+		skip = 0
+	}
+	steady := counts
+	if len(counts)-skip >= 3 {
+		steady = counts[skip:]
+	}
+	q := append([]int(nil), steady[:len(steady)/4+1]...)
+	sort.Ints(q)
+	base := q[len(q)/2]
+	tail := append([]int(nil), steady[len(steady)-3:]...)
+	sort.Ints(tail)
+	end := tail[1]
+	grew := end - base
+	d := fmt.Sprintf("%d snapshots, early steady level %d, end %d", len(counts), base, end)
+	if grew > lim.MaxGoroutineGrowth {
+		return false, d + fmt.Sprintf(" -- grew by %d (limit %d)", grew, lim.MaxGoroutineGrowth)
+	}
+	return true, d
+}
