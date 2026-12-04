@@ -268,6 +268,9 @@ func TestDebSmokeInvalidInputsAndDocsiteConfig(t *testing.T) {
 		`"slug": "pilot-guide"`, `"src": "docs/pilot/guide.md"`,
 		`"slug": "report-a-bug"`, `"src": "docs/pilot/report-a-bug.md"`,
 		`"slug": "data-collected"`, `"src": "docs/pilot/data-collected.md"`,
+		`"slug": "upgrading"`, `"src": "docs/upgrading.md"`,
+		`"slug": "known-issues"`, `"src": "docs/known-issues.md"`,
+		`"slug": "freeze"`, `"src": "docs/freeze.md"`,
 	} {
 		if !strings.Contains(siteCfg, want) {
 			t.Errorf("docs/site/site.json missing %s", want)
