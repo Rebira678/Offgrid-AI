@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -81,6 +82,49 @@ func TestFrozenMigrationsAreUnchanged(t *testing.T) {
 	}
 	for _, msg := range diffMigrations(fz, cur) {
 		t.Error(msg)
+	}
+}
+
+func validateMigrationSequence(ms []migration) error {
+	for i, m := range ms {
+		if m.Version != i+1 {
+			return fmt.Errorf("migration at index %d has version %d: versions must be 1,2,3 with no gaps", i, m.Version)
+		}
+		if strings.TrimSpace(m.Name) == "" {
+			return fmt.Errorf("migration %d has an empty name", m.Version)
+		}
+		if strings.TrimSpace(m.SQL) == "" {
+			return fmt.Errorf("migration %d has empty SQL", m.Version)
+		}
+	}
+	return nil
+}
+
+func TestMigrationsAreNumberedWithoutGaps(t *testing.T) {
+	if err := validateMigrationSequence(migrations); err != nil {
+		t.Fatal(err)
+	}
+	// Every migration must have a corresponding golden database file.
+	for _, m := range migrations {
+		if _, err := os.Stat(goldenPath(m.Version)); err != nil {
+			t.Errorf("migration %d (%s) is missing golden database %s: %v", m.Version, m.Name, goldenPath(m.Version), err)
+		}
+	}
+}
+
+func TestMigrationSequenceValidationCatchesGapsDuplicatesAndEmpties(t *testing.T) {
+	badCases := map[string][]migration{
+		"gap":          {{Version: 1, Name: "init", SQL: "CREATE TABLE t(a INT);"}, {Version: 3, Name: "v3", SQL: "ALTER TABLE t ADD b INT;"}},
+		"duplicate":    {{Version: 1, Name: "init", SQL: "CREATE TABLE t(a INT);"}, {Version: 1, Name: "dup", SQL: "CREATE TABLE u(a INT);"}},
+		"out of order": {{Version: 2, Name: "v2", SQL: "SELECT 1;"}, {Version: 1, Name: "v1", SQL: "SELECT 1;"}},
+		"non-1 start":  {{Version: 2, Name: "v2", SQL: "SELECT 1;"}},
+		"empty name":   {{Version: 1, Name: "  ", SQL: "SELECT 1;"}},
+		"empty sql":    {{Version: 1, Name: "init", SQL: " \n\t "}},
+	}
+	for name, ms := range badCases {
+		if err := validateMigrationSequence(ms); err == nil {
+			t.Errorf("%s unexpectedly passed validation", name)
+		}
 	}
 }
 
