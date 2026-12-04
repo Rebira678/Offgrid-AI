@@ -162,3 +162,16 @@ func TestFreezeCheckCatchesRemovalAndDemotion(t *testing.T) {
 	}
 }
 
+func TestOpenAPISpecMeetsBetaInvariants(t *testing.T) {
+	cur := currentAPI(t)
+	for op, st := range cur.Operations {
+		if strings.Contains(op, " /v1/") && st != "stable" {
+			t.Errorf("/v1 operation %q has x-stability=%q, want stable", op, st)
+		}
+	}
+	for schema, props := range cur.Properties {
+		if len(props) == 0 {
+			t.Errorf("schema %q has 0 properties", schema)
+		}
+	}
+}
