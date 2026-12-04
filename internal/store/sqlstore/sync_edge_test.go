@@ -255,6 +255,8 @@ func replicaBench(b *testing.B, node string, start time.Time) (*Store, *clock) {
 	if err != nil {
 		b.Fatal(err)
 	}
+	// The benchmark binary runs goleak at exit: a store left open leaks its committer and pool goroutines.
+	b.Cleanup(func() { s.Close() })
 	return s, clk
 }
 
