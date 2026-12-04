@@ -112,6 +112,36 @@ func TestMigrationsAreNumberedWithoutGaps(t *testing.T) {
 	}
 }
 
+func TestMigrationSequenceValidationCatchesGapsDuplicatesAndEmpties(t *testing.T) {
+	badCases := map[string][]migration{
+		"gap":          {{Version: 1, Name: "init", SQL: "CREATE TABLE t(a INT);"}, {Version: 3, Name: "v3", SQL: "ALTER TABLE t ADD b INT;"}},
+		"duplicate":    {{Version: 1, Name: "init", SQL: "CREATE TABLE t(a INT);"}, {Version: 1, Name: "dup", SQL: "CREATE TABLE u(a INT);"}},
+		"out of order": {{Version: 2, Name: "v2", SQL: "SELECT 1;"}, {Version: 1, Name: "v1", SQL: "SELECT 1;"}},
+		"non-1 start":  {{Version: 2, Name: "v2", SQL: "SELECT 1;"}},
+		"empty name":   {{Version: 1, Name: "  ", SQL: "SELECT 1;"}},
+		"empty sql":    {{Version: 1, Name: "init", SQL: " \n\t "}},
+	}
+	for name, ms := range badCases {
+		if err := validateMigrationSequence(ms); err == nil {
+			t.Errorf("%s unexpectedly passed validation", name)
+		}
+	}
+}
+
+func TestMigrationHashSeesAnyChange(t *testing.T) {
+	m := migrations[0]
+	base := migrationHash(m)
+	for name, mod := range map[string]migration{
+		"name":    {m.Version, m.Name + " ", m.SQL},
+		"sql":     {m.Version, m.Name, m.SQL + " "},
+		"version": {m.Version + 1, m.Name, m.SQL},
+	} {
+		if migrationHash(mod) == base {
+			t.Errorf("a change to the %s does not change the hash", name)
+		}
+	}
+}
+
 func TestFreezeDiffAllowsGrowthAndCatchesEditsOrRemovals(t *testing.T) {
 	fz := frozenMigrations{Migrations: map[string]string{"1": "h1", "2": "h2"}}
 
