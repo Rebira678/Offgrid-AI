@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"sort"
 	"testing"
 )
@@ -68,5 +69,63 @@ func upper(s string) string {
 		}
 	}
 	return string(b)
+}
+
+// missingFromCurrent lists what the frozen manifest has and cur lacks, or has demoted.
+func missingFromCurrent(fz, cur frozenAPI) []string {
+	var bad []string
+	for op, st := range fz.Operations {
+		got, ok := cur.Operations[op]
+		switch {
+		case !ok:
+			bad = append(bad, "operation removed: "+op)
+		case st == "stable" && got != "stable":
+			bad = append(bad, "operation no longer stable: "+op)
+		}
+	}
+	for schema, props := range fz.Properties {
+		curProps, ok := cur.Properties[schema]
+		if !ok {
+			bad = append(bad, "schema removed: "+schema)
+			continue
+		}
+		have := map[string]bool{}
+		for _, p := range curProps {
+			have[p] = true
+		}
+		for _, p := range props {
+			if !have[p] {
+				bad = append(bad, "property removed: "+schema+"."+p)
+			}
+		}
+	}
+	sort.Strings(bad)
+	return bad
+}
+
+func TestAPIIsFrozenForTheBeta(t *testing.T) {
+	cur := currentAPI(t)
+	path := filepath.Join("testdata", "freeze", "api.json")
+	if os.Getenv("FREEZE_UPDATE") == "1" {
+		b, _ := json.MarshalIndent(cur, "", "  ")
+		if err := os.WriteFile(path, append(b, '\n'), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Skip("freeze file rewritten")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("the freeze file is missing: %v", err)
+	}
+	var fz frozenAPI
+	if err := json.Unmarshal(raw, &fz); err != nil {
+		t.Fatal(err)
+	}
+	if len(fz.Operations) == 0 || len(fz.Properties) == 0 {
+		t.Fatal("the freeze file pins nothing")
+	}
+	for _, b := range missingFromCurrent(fz, cur) {
+		t.Error(b)
+	}
 }
 
