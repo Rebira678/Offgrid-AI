@@ -87,6 +87,16 @@
       "slug": "upgrading",
       "title": "Upgrading",
       "src": "docs/upgrading.md"
+    },
+    {
+      "slug": "known-issues",
+      "title": "Known issues",
+      "src": "docs/known-issues.md"
+    },
+    {
+      "slug": "freeze",
+      "title": "The beta freeze",
+      "src": "docs/freeze.md"
     }
   ]
 }
