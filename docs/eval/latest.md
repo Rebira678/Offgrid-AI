@@ -1,10 +1,10 @@
 **Hardware:** AMD EPYC 7763 64-Core Processor, 4 threads, 15.6 GiB RAM  
-**Server:** 0.40.19, **date:** 2026-12-03, **cases per run:** 105  
+**Server:** 0.40.20, **date:** 2026-12-04, **cases per run:** 105  
 **Prompt:** v2 (9d865728ff30), **cases:** 8fa84c0de958
 
 | Model | Setup | Clean JSON, 1st try | Valid, 1st try | Valid after retries | Intent correct | Arguments correct | Avg tries | Median s/case |
 |---|---|---|---|---|---|---|---|---|
-| llama3.2:3b | + schema + retries (up to 3) | 105/105 = 100% [96-100] | 98/105 = 93% [87-97] | 104/105 = 99% [95-100] | 98/105 = 93% [87-97] | 59/68 = 87% [77-93] | 1.11 | 3.5 |
+| llama3.2:3b | + schema + retries (up to 3) | 105/105 = 100% [96-100] | 98/105 = 93% [87-97] | 104/105 = 99% [95-100] | 98/105 = 93% [87-97] | 59/68 = 87% [77-93] | 1.11 | 3.3 |
 
 Format: correct/total = percent [95% confidence interval for the true rate]. With this few cases the intervals are wide: two results whose intervals overlap cannot be ranked.
 "Clean" means the first reply was exactly a JSON object of the right shape, with nothing around it. "Valid" also allows cutting off surrounding text, and requires the content checks to pass. "Arguments correct" counts only the cases that list expected arguments, and requires the right intent.
