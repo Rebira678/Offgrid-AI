@@ -2,6 +2,9 @@ package syncer
 
 import (
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
@@ -65,6 +68,75 @@ func currentWire() frozenWire {
 	return frozenWire{
 		About:    "The sync wire format of the beta. Changing a field without moving ProtocolVersion breaks older peers. See docs/freeze.md.",
 		Protocol: ProtocolVersion, MinProtocol: MinProtocol, Header: HeaderProto, Paths: paths, Fields: fields,
+	}
+}
+
+func diffWire(fz, cur frozenWire) []string {
+	var bad []string
+	if cur.Protocol <= 0 || cur.MinProtocol <= 0 || cur.MinProtocol > cur.Protocol {
+		bad = append(bad, fmt.Sprintf("invalid protocol bounds: %d/%d", cur.MinProtocol, cur.Protocol))
+	}
+	if strings.TrimSpace(cur.Header) == "" {
+		bad = append(bad, "wire header name must not be empty")
+	}
+	if hasDup(cur.Paths) {
+		bad = append(bad, fmt.Sprintf("duplicate endpoint paths in %v", cur.Paths))
+	}
+	if hasDup(cur.Fields) {
+		bad = append(bad, "duplicate wire fields detected")
+	}
+	if fz.Protocol != cur.Protocol || fz.MinProtocol != cur.MinProtocol || fz.Header != cur.Header {
+		bad = append(bad, fmt.Sprintf("protocol numbers or header changed: frozen %d/%d %q, now %d/%d %q", fz.Protocol, fz.MinProtocol, fz.Header, cur.Protocol, cur.MinProtocol, cur.Header))
+	}
+	if !reflect.DeepEqual(fz.Paths, cur.Paths) {
+		bad = append(bad, fmt.Sprintf("endpoint paths changed: frozen %v, now %v", fz.Paths, cur.Paths))
+	}
+	if !reflect.DeepEqual(fz.Fields, cur.Fields) {
+		have := map[string]bool{}
+		for _, f := range cur.Fields {
+			have[f] = true
+		}
+		for _, f := range fz.Fields {
+			if !have[f] {
+				bad = append(bad, "wire field removed or changed: "+f)
+			}
+		}
+		was := map[string]bool{}
+		for _, f := range fz.Fields {
+			was[f] = true
+		}
+		for _, f := range cur.Fields {
+			if !was[f] {
+				bad = append(bad, "wire field added without a protocol bump: "+f+" (the server rejects unknown fields)")
+			}
+		}
+	}
+	return bad
+}
+
+func TestWireFormatIsFrozen(t *testing.T) {
+	cur := currentWire()
+	path := filepath.Join("testdata", "freeze", "wire.json")
+	if os.Getenv("FREEZE_UPDATE") == "1" {
+		b, _ := json.MarshalIndent(cur, "", "  ")
+		if err := os.WriteFile(path, append(b, '\n'), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Skip("freeze file rewritten")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("the freeze file is missing: %v", err)
+	}
+	var fz frozenWire
+	if err := json.Unmarshal(raw, &fz); err != nil {
+		t.Fatal(err)
+	}
+	if len(fz.Fields) == 0 || len(fz.Paths) == 0 {
+		t.Fatal("the freeze file pins nothing")
+	}
+	for _, msg := range diffWire(fz, cur) {
+		t.Error(msg)
 	}
 }
 
