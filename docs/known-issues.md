@@ -12,3 +12,18 @@ Written from what is known on the day of the release candidate. Items from the 7
 - **No real user has used it yet.** The pilot guide is untested by anyone but its author.
 
 ## Security
+
+- The bundled SQLite is 3.53.4 (via `go-sqlite3` `v1.14.49`); some fixes exist only in 3.54.0. The exposure is opening a database file you did not make. Do not restore a backup someone else made. See [security-review-day58.md](security-review-day58.md).
+- No outside review or penetration test. Fuzzing is short (30 to 40 seconds per target before the beta).
+- A device's database and key are readable by anyone with the disk. Encrypt the disk.
+
+## Behaviour
+
+- Task text never leaves a device except to the peers you pair; support bundles and metrics carry counts, never text.
+- Webhooks and CSV import are `/v0`: they may change.
+- Going back to an older version needs the pre-upgrade copy ([upgrading](upgrading.md)).
+- The docs site checks internal links only.
+
+## How to report one
+
+[pilot/report-a-bug.md](pilot/report-a-bug.md).
