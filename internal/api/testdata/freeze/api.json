@@ -1,0 +1,118 @@
+{
+  "about": "Operations and schema properties of the beta. /v1 only grows. See docs/freeze.md and docs/api/versioning.md.",
+  "operations": {
+    "GET /v1/export/tasks.csv": "stable",
+    "GET /v1/info": "stable",
+    "GET /v1/openapi.json": "stable",
+    "GET /v1/suggestions": "stable",
+    "GET /v1/tasks": "stable",
+    "GET /v1/tasks/{id}": "stable",
+    "GET /v1/tasks/{id}/attachments": "stable",
+    "GET /v1/tasks/{id}/attachments/{hash}": "stable",
+    "PATCH /v1/tasks/{id}": "stable",
+    "POST /v0/import/tasks.csv": "v0",
+    "POST /v1/suggestions/{id}/accept": "stable",
+    "POST /v1/suggestions/{id}/dismiss": "stable",
+    "POST /v1/tasks": "stable",
+    "POST /v1/tasks/{id}/attachments": "stable",
+    "POST /v1/tasks/{id}/notes": "stable"
+  },
+  "properties": {
+    "Attachment": [
+      "at",
+      "hash",
+      "name",
+      "present",
+      "size",
+      "type"
+    ],
+    "AttachmentList": [
+      "attachments"
+    ],
+    "CreateReply": [
+      "created",
+      "task"
+    ],
+    "CreateRequest": [
+      "priority",
+      "site",
+      "title"
+    ],
+    "Error": [
+      "code",
+      "message"
+    ],
+    "Event": [
+      "at",
+      "data",
+      "id",
+      "node",
+      "task",
+      "type"
+    ],
+    "ImportProblem": [
+      "message",
+      "row"
+    ],
+    "ImportReport": [
+      "created",
+      "dry_run",
+      "failed",
+      "rows",
+      "skipped"
+    ],
+    "Info": [
+      "api_version",
+      "node",
+      "tasks",
+      "time"
+    ],
+    "Note": [
+      "at",
+      "text"
+    ],
+    "NoteRequest": [
+      "text"
+    ],
+    "PatchReply": [
+      "changed",
+      "task"
+    ],
+    "PatchRequest": [
+      "priority",
+      "status"
+    ],
+    "ResolveReply": [
+      "task"
+    ],
+    "Suggestion": [
+      "at",
+      "by",
+      "id",
+      "note",
+      "priority",
+      "stale",
+      "state",
+      "status",
+      "task"
+    ],
+    "SuggestionList": [
+      "suggestions"
+    ],
+    "Task": [
+      "created_at",
+      "done_at",
+      "id",
+      "notes",
+      "priority",
+      "site",
+      "status",
+      "title",
+      "updated_at"
+    ],
+    "TaskList": [
+      "next_cursor",
+      "tasks"
+    ]
+  }
+}
