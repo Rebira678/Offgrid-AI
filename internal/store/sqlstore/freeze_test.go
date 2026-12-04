@@ -112,19 +112,19 @@ func TestMigrationsAreNumberedWithoutGaps(t *testing.T) {
 	}
 }
 
-func TestMigrationSequenceValidationCatchesGapsDuplicatesAndEmpties(t *testing.T) {
-	badCases := map[string][]migration{
-		"gap":          {{Version: 1, Name: "init", SQL: "CREATE TABLE t(a INT);"}, {Version: 3, Name: "v3", SQL: "ALTER TABLE t ADD b INT;"}},
-		"duplicate":    {{Version: 1, Name: "init", SQL: "CREATE TABLE t(a INT);"}, {Version: 1, Name: "dup", SQL: "CREATE TABLE u(a INT);"}},
-		"out of order": {{Version: 2, Name: "v2", SQL: "SELECT 1;"}, {Version: 1, Name: "v1", SQL: "SELECT 1;"}},
-		"non-1 start":  {{Version: 2, Name: "v2", SQL: "SELECT 1;"}},
-		"empty name":   {{Version: 1, Name: "  ", SQL: "SELECT 1;"}},
-		"empty sql":    {{Version: 1, Name: "init", SQL: " \n\t "}},
+func TestFreezeDiffAllowsGrowthAndCatchesEditsOrRemovals(t *testing.T) {
+	fz := frozenMigrations{Migrations: map[string]string{"1": "h1", "2": "h2"}}
+
+	// Adding migration 3 is allowed.
+	grown := map[string]string{"1": "h1", "2": "h2", "3": "h3"}
+	if got := diffMigrations(fz, grown); len(got) != 0 {
+		t.Fatalf("adding a new migration must be allowed, got %v", got)
 	}
-	for name, ms := range badCases {
-		if err := validateMigrationSequence(ms); err == nil {
-			t.Errorf("%s unexpectedly passed validation", name)
-		}
+
+	// Editing migration 2 or removing migration 1 fails.
+	broken := map[string]string{"2": "h2-edited"}
+	got := diffMigrations(fz, broken)
+	if len(got) != 2 || !strings.Contains(got[0], "no longer exists") || !strings.Contains(got[1], "edited after the freeze") {
+		t.Fatalf("expected removal + edit errors, got %v", got)
 	}
 }
-
