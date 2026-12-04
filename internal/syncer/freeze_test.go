@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Wire freeze (Day 59). The server rejects request fields it does not know (DisallowUnknownFields), so adding a
@@ -140,3 +141,45 @@ func TestWireFormatIsFrozen(t *testing.T) {
 	}
 }
 
+func TestWalkFieldsSeesNestedAndRenamedFields(t *testing.T) {
+	type inner struct {
+		A int `json:"a"`
+	}
+	type cyclic struct {
+		Next *cyclic `json:"next"`
+		When time.Time
+	}
+	type outer struct {
+		In  *inner            `json:"in"`
+		Xs  []inner           `json:"xs"`
+		Map map[string]*inner `json:"mp"`
+		Opt string            `json:",omitempty"`
+		Skp int               `json:"-"`
+		Cyc *cyclic           `json:"cyc"`
+		Pri string
+		_   struct{}
+	}
+	var got []string
+	walkFields(reflect.TypeOf(outer{}), "", map[reflect.Type]bool{}, &got)
+	joined := strings.Join(got, "|")
+	for _, want := range []string{"outer.in", "outer.xs", "outer.mp", "outer.Opt", "outer.Pri", "inner.a", "cyclic.next", "cyclic.When"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("missing %q in %v", want, got)
+		}
+	}
+	if strings.Contains(joined, "Skp") {
+		t.Errorf("a json:\"-\" field was listed: %v", got)
+	}
+}
+
+
+func hasDup(ss []string) bool {
+	seen := make(map[string]bool, len(ss))
+	for _, s := range ss {
+		if seen[s] {
+			return true
+		}
+		seen[s] = true
+	}
+	return false
+}
