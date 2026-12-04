@@ -82,6 +82,11 @@
       "slug": "architecture",
       "title": "Architecture",
       "src": "ARCHITECTURE.md"
+    },
+    {
+      "slug": "upgrading",
+      "title": "Upgrading",
+      "src": "docs/upgrading.md"
     }
   ]
 }
