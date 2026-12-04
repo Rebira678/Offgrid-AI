@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -126,6 +127,38 @@ func TestAPIIsFrozenForTheBeta(t *testing.T) {
 	}
 	for _, b := range missingFromCurrent(fz, cur) {
 		t.Error(b)
+	}
+}
+
+func TestFreezeCheckCatchesRemovalAndDemotion(t *testing.T) {
+	fz := frozenAPI{
+		Operations: map[string]string{"GET /v1/a": "stable", "GET /v1/b": "stable", "GET /v0/c": "v0"},
+		Properties: map[string][]string{"T": {"x", "y"}},
+	}
+	same := frozenAPI{Operations: map[string]string{"GET /v1/a": "stable", "GET /v1/b": "stable", "GET /v0/c": "v0", "GET /v1/new": "stable"},
+		Properties: map[string][]string{"T": {"x", "y", "z"}}}
+	if got := missingFromCurrent(fz, same); len(got) != 0 {
+		t.Fatalf("growth must be allowed, got %v", got)
+	}
+	broken := frozenAPI{Operations: map[string]string{"GET /v1/a": "v0", "GET /v0/c": "v0"},
+		Properties: map[string][]string{"T": {"x"}}}
+	if got := missingFromCurrent(fz, broken); len(got) != 3 {
+		t.Fatalf("want removal + demotion + property removal, got %v", got)
+	}
+
+	// Removing an entire schema (even one with empty properties) must be caught.
+	fzEmpty := frozenAPI{Properties: map[string][]string{"Empty": {}}}
+	if got := missingFromCurrent(fzEmpty, frozenAPI{Properties: map[string][]string{}}); len(got) != 1 || got[0] != "schema removed: Empty" {
+		t.Fatalf("schema removal not caught: %v", got)
+	}
+
+	// Demoting stable -> "" (omitted x-stability) must be caught.
+	demoted := frozenAPI{
+		Operations: map[string]string{"GET /v1/a": "", "GET /v1/b": "stable", "GET /v0/c": "v0"},
+		Properties: map[string][]string{"T": {"x", "y"}},
+	}
+	if got := missingFromCurrent(fz, demoted); len(got) != 1 || !strings.Contains(got[0], "no longer stable") {
+		t.Fatalf("demotion to empty stability not caught: %v", got)
 	}
 }
 
