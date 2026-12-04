@@ -172,6 +172,59 @@ func TestWalkFieldsSeesNestedAndRenamedFields(t *testing.T) {
 	}
 }
 
+func TestWireFreezeDiffCatchesEveryDrift(t *testing.T) {
+	base := frozenWire{
+		Protocol: 2, MinProtocol: 2, Header: "X-Offgrid-Proto",
+		Paths:  []string{"/sync/ops"},
+		Fields: []string{"Op.seq int64"},
+	}
+	if got := diffWire(base, base); len(got) != 0 {
+		t.Fatalf("identical wire failed: %v", got)
+	}
+
+	cases := map[string]frozenWire{
+		"protocol changed":     {Protocol: 3, MinProtocol: 2, Header: base.Header, Paths: base.Paths, Fields: base.Fields},
+		"min_protocol lowered": {Protocol: 2, MinProtocol: 1, Header: base.Header, Paths: base.Paths, Fields: base.Fields},
+		"invalid bounds":       {Protocol: 1, MinProtocol: 2, Header: base.Header, Paths: base.Paths, Fields: base.Fields},
+		"header renamed":       {Protocol: 2, MinProtocol: 2, Header: "X-Other", Paths: base.Paths, Fields: base.Fields},
+		"path changed":         {Protocol: 2, MinProtocol: 2, Header: base.Header, Paths: []string{"/sync/v2/ops"}, Fields: base.Fields},
+		"field added":          {Protocol: 2, MinProtocol: 2, Header: base.Header, Paths: base.Paths, Fields: []string{"Op.extra string", "Op.seq int64"}},
+		"field removed":        {Protocol: 2, MinProtocol: 2, Header: base.Header, Paths: base.Paths, Fields: []string{}},
+	}
+	for name, cur := range cases {
+		if got := diffWire(base, cur); len(got) == 0 {
+			t.Errorf("%s was not caught by diffWire", name)
+		}
+	}
+
+	// Empty header, duplicate paths, and duplicate fields must fail.
+	extraCases := map[string]frozenWire{
+		"empty header":     {Protocol: 2, MinProtocol: 2, Header: " ", Paths: base.Paths, Fields: base.Fields},
+		"duplicate path":   {Protocol: 2, MinProtocol: 2, Header: base.Header, Paths: []string{"/sync/ops", "/sync/ops"}, Fields: base.Fields},
+		"duplicate fields": {Protocol: 2, MinProtocol: 2, Header: base.Header, Paths: base.Paths, Fields: []string{"Op.seq int64", "Op.seq int64"}},
+	}
+	for name, cur := range extraCases {
+		if got := diffWire(base, cur); len(got) == 0 {
+			t.Errorf("%s was not caught by diffWire", name)
+		}
+	}
+
+	// Anonymous embedded struct fields and literal dash json:"-," tags.
+	type embedded struct {
+		Emb int `json:"emb"`
+	}
+	type wrapper struct {
+		embedded
+		Dash string `json:"-,"`
+		Skip string `json:"-"`
+	}
+	var wf []string
+	walkFields(reflect.TypeOf(wrapper{}), "", map[reflect.Type]bool{}, &wf)
+	joined := strings.Join(wf, "|")
+	if !strings.Contains(joined, "embedded.emb") || !strings.Contains(joined, "wrapper.- ") || strings.Contains(joined, "Skip") {
+		t.Fatalf("unexpected walkFields result for embedded/dash: %v", wf)
+	}
+}
 
 func hasDup(ss []string) bool {
 	seen := make(map[string]bool, len(ss))
