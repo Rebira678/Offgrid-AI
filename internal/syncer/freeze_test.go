@@ -52,9 +52,15 @@ func walkFields(t reflect.Type, prefix string, seen map[reflect.Type]bool, out *
 			name = f.Name
 		}
 		ft := f.Type
-		*out = append(*out, prefix+t.Name()+"."+name+" "+ft.String())
+		*out = append(*out, prefix+t.Name()+"."+name+" "+normalizeFieldType(ft.String()))
 		walkFields(ft, prefix, seen, out)
 	}
+}
+
+// normalizeFieldType keeps Go 1.27+ type aliases compatible with the frozen wire manifest:
+// in Go 1.27, encoding/json.RawMessage is an alias for encoding/json/jsontext.Value.
+func normalizeFieldType(s string) string {
+	return strings.ReplaceAll(s, "jsontext.Value", "json.RawMessage")
 }
 
 func currentWire() frozenWire {
@@ -223,6 +229,9 @@ func TestWireFreezeDiffCatchesEveryDrift(t *testing.T) {
 	joined := strings.Join(wf, "|")
 	if !strings.Contains(joined, "embedded.emb") || !strings.Contains(joined, "wrapper.- ") || strings.Contains(joined, "Skip") {
 		t.Fatalf("unexpected walkFields result for embedded/dash: %v", wf)
+	}
+	if got := normalizeFieldType("[]jsontext.Value"); got != "[]json.RawMessage" {
+		t.Fatalf("normalizeFieldType = %q, want []json.RawMessage", got)
 	}
 }
 
