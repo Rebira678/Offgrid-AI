@@ -1,0 +1,13 @@
+{
+  "about": "Hash of every migration that has shipped. Never edit one; add a new migration. See docs/freeze.md.",
+  "migrations": {
+    "1": "5ba7455a21499f24a44eef7d5e6d41e580325b6407ea7b73744cca84311e6ac5",
+    "2": "9d4d94f248e5da00a763eabe6f84a1df6456315c63aa163a6eaa7c2e0d710b80",
+    "3": "64884e5cf1bb5fd93d0e72d84f70f4fb174abc769c4c7a97ccef7893a3e1e518",
+    "4": "e662cbe61cca9bf0008de9c32c06c59519e44bbaa3e3878fe45706e9e81361ac",
+    "5": "f76652cff03a2f0a614f695f466f00961d1a9b3c3902bbe1b30e12e369e45e3a",
+    "6": "4875ca43e60f71629c2f555cf3c27f336848a8cf2319d78d3249c8e844d25028",
+    "7": "9761fac38b30f23c3c65386843f27f2f03e4c86a5ff2cc33b7599b5657d63181",
+    "8": "fc38693b62ac58f3e3faa3bc3e1f6ba9c0a95a44a699c3a6921563bc1358d62d"
+  }
+}
