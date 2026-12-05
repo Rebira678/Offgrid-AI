@@ -249,13 +249,24 @@ func TestWebhookCommands(t *testing.T) {
 	go func() { done <- webhookCmd(ctx, []string{"run", "-db", db, "-poll", "20ms"}, &out2, &err2) }()
 	waitMatch(t, &out2, regexp.MustCompile(`1 hook\(s\)`))
 	before := hits.Load()
+	cursorBefore := int64(0)
+	if f, err := webhook.Load(path); err == nil {
+		cursorBefore = f.Cursor
+	}
 	runCLI(t, "", "exec", "-db", db, `{"intent":"create_task","title":"after the hook"}`)
 	for end := time.Now().Add(10 * time.Second); hits.Load() == before && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 	}
 	if hits.Load() != before+1 || !strings.Contains(lastBody.Load().(string), "after the hook") || strings.Contains(lastBody.Load().(string), "Leaking pump") {
 		t.Fatalf("hits %d (before %d) body %s", hits.Load(), before, lastBody.Load())
 	}
-	time.Sleep(50 * time.Millisecond)
+	// The receiver has seen the request, but the runner counts it as delivered, and moves its cursor, only after
+	// the answer arrives. Cancelling before that is safe (the event is sent again next run) and prints
+	// "0 delivered", which is what made this test fail once under the full race suite. Wait for the cursor.
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if f, err := webhook.Load(path); err == nil && f.Cursor > cursorBefore {
+			break
+		}
+	}
 	cancel()
 	if c := <-done; c != 0 || !strings.Contains(out2.String(), "stopped: 1 delivered, 0 given up") {
 		t.Fatalf("%d %s %s", c, out2.String(), err2.String())
