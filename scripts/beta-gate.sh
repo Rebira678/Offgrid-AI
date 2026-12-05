@@ -19,16 +19,18 @@ bad() { printf 'FAIL  %s\n' "$1"; fail=1; }
 if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]; then ok "tag $TAG has the form vX.Y.Z-beta.N"; else bad "tag $TAG is not of the form vX.Y.Z-beta.N"; fi
 
 ver=""
-ver=$(sed -nE 's#^[[:space:]]*(require[[:space:]]+)?github.com/mattn/go-sqlite3 v([0-9.]+).*#\2#p' go.mod | head -1)
+if [ -f go.mod ]; then
+  ver=$(sed -nE 's#^[[:space:]]*(require[[:space:]]+)?github.com/mattn/go-sqlite3 v([0-9]+\.[0-9]+\.[0-9]+).*#\2#p' go.mod | head -1)
+fi
 if [ -n "$ver" ] && [ "$(printf '%s\n%s\n' 1.14.49 "$ver" | sort -V | head -1)" = "1.14.49" ]; then ok "go-sqlite3 v$ver (SQLite 3.53.4 or newer)"; else bad "go-sqlite3 is v${ver:-missing}; apply v1.14.49 or newer (docs/security-review-day58.md)"; fi
 
-if [ -f "$VERDICT" ] && grep -q '^SOAK PASSED' "$VERDICT" && ! grep -q '^FAIL' "$VERDICT"; then ok "soak verdict: passed, no failing check"; else bad "soak verdict $VERDICT is missing, failed, or has a failing check"; fi
+if [ -f "$VERDICT" ] && grep -q '^PASS ' "$VERDICT" && grep -q '^SOAK PASSED' "$VERDICT" && ! grep -q '^FAIL' "$VERDICT"; then ok "soak verdict: passed, no failing check"; else bad "soak verdict $VERDICT is missing, failed, or has a failing check"; fi
 
 if [ -f docs/pilot/soak-report.md ] && ! grep -q '___' docs/pilot/soak-report.md; then ok "soak report has no blanks"; else bad "docs/pilot/soak-report.md is missing or still has ___ blanks"; fi
 if [ -f docs/pilot/soak-report.md ] && grep -Eq 'Count: *0([^0-9]|$)' docs/pilot/soak-report.md; then ok "soak report states zero open data-loss bugs"; else bad "soak report does not state 'Count: 0' open data-loss bugs"; fi
 
 num=${TAG#v}
-if [ -f CHANGELOG.md ] && grep -q "^## \\[$num\\]" CHANGELOG.md; then ok "CHANGELOG has an entry for $num"; else bad "CHANGELOG.md has no '## [$num]' entry"; fi
+if [ -f CHANGELOG.md ] && awk -v p="## [$num]" 'index($0, p) == 1 { found=1; exit } END { exit !found }' CHANGELOG.md; then ok "CHANGELOG has an entry for $num"; else bad "CHANGELOG.md has no '## [$num]' entry"; fi
 
 left=""
 for f in docs/public-beta-writeup.md docs/next-30-days.md docs/known-issues.md docs/pilot/feedback.md CHANGELOG.md; do
