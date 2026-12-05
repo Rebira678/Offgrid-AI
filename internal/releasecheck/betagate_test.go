@@ -59,6 +59,13 @@ func TestBetaGateRefusesEachMissingPromise(t *testing.T) {
 		{"rc tag rejected", func(string, string) {}, "v1.0.0-rc.1", "not of the form"},
 		{"tag missing v prefix", func(string, string) {}, "1.0.0-beta.1", "not of the form"},
 		{"tag missing beta number", func(string, string) {}, "v1.0.0-beta", "not of the form"},
+		{"missing go.mod", func(d, _ string) { os.Remove(filepath.Join(d, "go.mod")) }, "v1.0.0-beta.1", "go-sqlite3 is vmissing"},
+		{"old sqlite", func(d, _ string) {
+			os.WriteFile(filepath.Join(d, "go.mod"), []byte("module x\n\nrequire github.com/mattn/go-sqlite3 v1.14.22\n"), 0o644)
+		}, "v1.0.0-beta.1", "go-sqlite3 is v1.14.22"},
+		{"sqlite 1.14.5 sorts below 1.14.49", func(d, _ string) {
+			os.WriteFile(filepath.Join(d, "go.mod"), []byte("module x\n\nrequire github.com/mattn/go-sqlite3 v1.14.5\n"), 0o644)
+		}, "v1.0.0-beta.1", "go-sqlite3 is v1.14.5"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
