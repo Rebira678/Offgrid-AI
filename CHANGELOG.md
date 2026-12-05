@@ -13,3 +13,9 @@ The first beta: an offline-first agent runtime that keeps your tasks as a signed
 - A hub, attachments (blobs), a phone web app, a stable `/v1` HTTP API, webhooks and CSV (both `/v0`).
 - Operations: backup and restore with verification, safe upgrades (a verified copy first), a support bundle with counts and no text, metrics, health, alerts and a runbook.
 
+### What is promised from here
+- A database written by this beta opens in every later build; shipped migrations never change.
+- The sync wire format changes only with a protocol bump and a clear "upgrade" message to the older peer.
+- `/v1` only grows.
+- See [upgrading](docs/upgrading.md) and [known issues](docs/known-issues.md).
+
