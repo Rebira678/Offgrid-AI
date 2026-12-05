@@ -19,3 +19,7 @@ The first beta: an offline-first agent runtime that keeps your tasks as a signed
 - `/v1` only grows.
 - See [upgrading](docs/upgrading.md) and [known issues](docs/known-issues.md).
 
+### Not in this beta
+- No claim of long-run reliability beyond the soak result in the [write-up](docs/public-beta-writeup.md).
+- Webhooks and CSV import may change.
+- No outside security review.
