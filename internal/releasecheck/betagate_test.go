@@ -95,6 +95,40 @@ func TestBetaGateRefusesEachMissingPromise(t *testing.T) {
 		{"count 07 is not zero", func(d, _ string) {
 			os.WriteFile(filepath.Join(d, "docs/pilot/soak-report.md"), []byte("Count: 07.\n"), 0o644)
 		}, "v1.0.0-beta.1", "Count: 0"},
+		{"missing changelog", func(d, _ string) {
+			os.Remove(filepath.Join(d, "CHANGELOG.md"))
+		}, "v1.0.0-beta.1", "no '## [1.0.0-beta.1]'"},
+		{"no changelog entry", func(d, _ string) {
+			os.WriteFile(filepath.Join(d, "CHANGELOG.md"), []byte("# Changelog\n"), 0o644)
+		}, "v1.0.0-beta.1", "no '## [1.0.0-beta.1]'"},
+		{"changelog beta.10 does not satisfy beta.1", func(d, _ string) {
+			os.WriteFile(filepath.Join(d, "CHANGELOG.md"), []byte("# Changelog\n\n## [1.0.0-beta.10] - 2026-12-04\n"), 0o644)
+		}, "v1.0.0-beta.1", "no '## [1.0.0-beta.1]'"},
+		{"placeholder left", func(d, _ string) {
+			os.WriteFile(filepath.Join(d, "docs/public-beta-writeup.md"), []byte("Soak: {{SOAK_RESULT}}\n"), 0o644)
+		}, "v1.0.0-beta.1", "placeholders left"},
+		{"changelog placeholder left", func(d, _ string) {
+			os.WriteFile(filepath.Join(d, "CHANGELOG.md"), []byte("## [1.0.0-beta.1] - {{RELEASE_DATE}}\n"), 0o644)
+		}, "v1.0.0-beta.1", "placeholders left"},
+		{"known-issues placeholder left", func(d, _ string) {
+			os.WriteFile(filepath.Join(d, "docs/known-issues.md"), []byte("- {{OPEN_ISSUE}}\n"), 0o644)
+		}, "v1.0.0-beta.1", "placeholders left"},
+		{"numeric placeholder WEEK_1 left", func(d, _ string) {
+			os.WriteFile(filepath.Join(d, "docs/next-30-days.md"), []byte("| 1 | {{WEEK_1}} | done |\n"), 0o644)
+		}, "v1.0.0-beta.1", "placeholders left"},
+		{"feedback placeholder left", func(d, _ string) {
+			os.MkdirAll(filepath.Join(d, "docs/pilot"), 0o755)
+			os.WriteFile(filepath.Join(d, "docs/pilot/feedback.md"), []byte("Send to: {{FEEDBACK_ADDRESS}}\n"), 0o644)
+		}, "v1.0.0-beta.1", "placeholders left"},
+		{"changelog regex dot trick rejected", func(d, _ string) {
+			os.WriteFile(filepath.Join(d, "CHANGELOG.md"), []byte("# Changelog\n\n## [1X0Y0-betaZ1]\n"), 0o644)
+		}, "v1.0.0-beta.1", "no '## [1.0.0-beta.1]'"},
+		{"soak passed without any PASS check line", func(_, v string) {
+			os.WriteFile(v, []byte("SOAK PASSED (fake)\n"), 0o644)
+		}, "v1.0.0-beta.1", "soak verdict"},
+		{"sqlite 1.14.48 is one patch too old", func(d, _ string) {
+			os.WriteFile(filepath.Join(d, "go.mod"), []byte("module x\n\nrequire github.com/mattn/go-sqlite3 v1.14.48\n"), 0o644)
+		}, "v1.0.0-beta.1", "go-sqlite3 is v1.14.48"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -113,3 +147,10 @@ func TestBetaGateRefusesEachMissingPromise(t *testing.T) {
 
 // The real repository must NOT pass today: the soak and the SQLite bump are the user's to do. If this ever
 // passes with no verdict file, the gate has stopped checking.
+func TestBetaGateRefusesTheRepositoryWithoutASoakVerdict(t *testing.T) {
+	out, ok := runGate(t, root, "v1.0.0-beta.1", filepath.Join(t.TempDir(), "none.txt"))
+	if ok {
+		t.Fatalf("the gate passed with no soak verdict:\n%s", out)
+	}
+}
+
