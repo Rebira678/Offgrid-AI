@@ -77,6 +77,24 @@ func TestBetaGateRefusesEachMissingPromise(t *testing.T) {
 			os.Remove(v)
 			os.MkdirAll(v, 0o755)
 		}, "v1.0.0-beta.1", "soak verdict"},
+		{"missing soak report", func(d, _ string) {
+			os.Remove(filepath.Join(d, "docs/pilot/soak-report.md"))
+		}, "v1.0.0-beta.1", "blanks"},
+		{"blank soak report", func(d, _ string) {
+			os.WriteFile(filepath.Join(d, "docs/pilot/soak-report.md"), []byte("Count: ___.\n"), 0o644)
+		}, "v1.0.0-beta.1", "blanks"},
+		{"open data-loss bugs", func(d, _ string) {
+			os.WriteFile(filepath.Join(d, "docs/pilot/soak-report.md"), []byte("Count: 2.\n"), 0o644)
+		}, "v1.0.0-beta.1", "Count: 0"},
+		{"count 10 is not zero", func(d, _ string) {
+			os.WriteFile(filepath.Join(d, "docs/pilot/soak-report.md"), []byte("Count: 10.\n"), 0o644)
+		}, "v1.0.0-beta.1", "Count: 0"},
+		{"count 00 is not single zero", func(d, _ string) {
+			os.WriteFile(filepath.Join(d, "docs/pilot/soak-report.md"), []byte("Count: 00.\n"), 0o644)
+		}, "v1.0.0-beta.1", "Count: 0"},
+		{"count 07 is not zero", func(d, _ string) {
+			os.WriteFile(filepath.Join(d, "docs/pilot/soak-report.md"), []byte("Count: 07.\n"), 0o644)
+		}, "v1.0.0-beta.1", "Count: 0"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
