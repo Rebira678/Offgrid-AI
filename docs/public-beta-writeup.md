@@ -26,3 +26,23 @@ All numbers below are from our own machines, with the dates and hardware stated.
 
 **Correctness checks:** property tests of the merge rules, six fuzz targets (30 to 40 seconds each; short), golden databases for every schema version, a kill -9 test, and a race-detector run of the whole suite.
 
+### The soak
+
+{{SOAK_RESULT}}
+
+## What we did not do
+
+- **No outside security review** and no penetration test. Fuzzing was short.
+- **The bundled SQLite** was updated to 3.53.4 for this beta; fixes that exist only in 3.54.0 are not in it. The exposure is opening a database file you did not make.
+- **Only amd64 is verified.** arm64 builds are produced by the release pipeline; check [known issues](known-issues.md) for whether anyone has run them.
+- **Clock and network faults** were not exercised on a real machine; process kills, pauses and power pulls were.
+- **Disk encryption** is not provided. Anyone with the disk can read the database and the device key.
+- **Webhooks and CSV import** may change before 1.0.
+
+## Try it, and tell us what breaks
+
+- [Pilot guide](pilot/guide.md), [how to report a bug](pilot/report-a-bug.md), [what data is collected](pilot/data-collected.md) (counts, never task text).
+- Verify what you download: [releasing](releasing.md).
+- Back up first: `offgrid backup create`. Upgrading is [safe by design](upgrading.md), and the first copy is yours.
+
+The next 30 days are planned from what pilot users report, not from our roadmap: [next-30-days](next-30-days.md).
