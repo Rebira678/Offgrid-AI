@@ -121,7 +121,7 @@ func TestReleaseWorkflowPermissions(t *testing.T) {
 }
 
 func TestScriptsParse(t *testing.T) {
-	for _, s := range []string{"repro-check.sh", "verify-release.sh", "deb-smoke.sh"} {
+	for _, s := range []string{"repro-check.sh", "verify-release.sh", "deb-smoke.sh", "beta-gate.sh"} {
 		if out, err := exec.Command("bash", "-n", filepath.Join(root, "scripts", s)).CombinedOutput(); err != nil {
 			t.Errorf("%s: %v\n%s", s, err, out)
 		}
