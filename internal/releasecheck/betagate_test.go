@@ -48,3 +48,32 @@ func TestBetaGatePassesACompleteRepository(t *testing.T) {
 	}
 }
 
+func TestBetaGateRefusesEachMissingPromise(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(dir, verdict string)
+		tag    string
+		want   string
+	}{
+		{"bad tag", func(string, string) {}, "v1.0.0", "not of the form"},
+		{"rc tag rejected", func(string, string) {}, "v1.0.0-rc.1", "not of the form"},
+		{"tag missing v prefix", func(string, string) {}, "1.0.0-beta.1", "not of the form"},
+		{"tag missing beta number", func(string, string) {}, "v1.0.0-beta", "not of the form"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir, v := gateRepo(t)
+			c.mutate(dir, v)
+			out, ok := runGate(t, dir, c.tag, v)
+			if ok {
+				t.Fatalf("the gate passed:\n%s", out)
+			}
+			if !strings.Contains(out, c.want) || !strings.Contains(out, "NO-GO") {
+				t.Fatalf("want a refusal mentioning %q, got:\n%s", c.want, out)
+			}
+		})
+	}
+}
+
+// The real repository must NOT pass today: the soak and the SQLite bump are the user's to do. If this ever
+// passes with no verdict file, the gate has stopped checking.
