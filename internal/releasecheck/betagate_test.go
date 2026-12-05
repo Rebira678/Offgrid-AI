@@ -154,3 +154,67 @@ func TestBetaGateRefusesTheRepositoryWithoutASoakVerdict(t *testing.T) {
 	}
 }
 
+func TestBetaGateArgsGitStateAndNewerSQLite(t *testing.T) {
+	script := filepath.Join(root, "scripts", "beta-gate.sh")
+	for _, args := range [][]string{
+		{},
+		{"v1.0.0-beta.1"},
+		{"v1.0.0-beta.1", "verdict.txt", "extra"},
+	} {
+		if _, err := exec.Command("bash", append([]string{script}, args...)...).CombinedOutput(); err == nil {
+			t.Errorf("beta-gate.sh %v unexpectedly succeeded", args)
+		}
+	}
+
+	// Newer SQLite minor version (v1.15.0) passes.
+	dir, v := gateRepo(t)
+	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module x\n\ngo 1.22\n\nrequire github.com/mattn/go-sqlite3 v1.15.0\n"), 0o644)
+	if out, ok := runGate(t, dir, "v1.0.0-beta.1", v); !ok || !strings.Contains(out, "GO:") {
+		t.Fatalf("v1.15.0 should pass:\n%s", out)
+	}
+
+	// Real git repo: dirty tree fails, clean tree passes, existing tag fails.
+	if _, err := exec.LookPath("git"); err != nil {
+		return
+	}
+	gitDir, gv := gateRepo(t)
+	runGit := func(args ...string) {
+		t.Helper()
+		c := exec.Command("git", args...)
+		c.Dir = gitDir
+		c.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	runGit("init", "-q")
+	runGit("add", ".")
+	runGit("commit", "-q", "-m", "init")
+
+	// Clean tree -> GO
+	if out, ok := runGate(t, gitDir, "v1.0.0-beta.1", gv); !ok || !strings.Contains(out, "GO:") {
+		t.Fatalf("clean git repo refused:\n%s", out)
+	}
+
+	// Dirty tree -> NO-GO
+	os.WriteFile(filepath.Join(gitDir, "untracked.txt"), []byte("dirty"), 0o644)
+	if out, ok := runGate(t, gitDir, "v1.0.0-beta.1", gv); ok || !strings.Contains(out, "uncommitted changes") {
+		t.Fatalf("dirty git repo passed:\n%s", out)
+	}
+	os.Remove(filepath.Join(gitDir, "untracked.txt"))
+
+	// Existing tag -> NO-GO
+	runGit("tag", "v1.0.0-beta.1")
+	if out, ok := runGate(t, gitDir, "v1.0.0-beta.1", gv); ok || !strings.Contains(out, "already exists") {
+		t.Fatalf("already-existing tag passed:\n%s", out)
+	}
+
+	// Multi-digit tag (v0.10.2-beta.12) + CRLF verdict file + Count: 0 at EOF without newline -> GO
+	d2, v2 := gateRepo(t)
+	os.WriteFile(v2, []byte("PASS  state hash identical\r\nSOAK PASSED\r\n"), 0o644)
+	os.WriteFile(filepath.Join(d2, "docs/pilot/soak-report.md"), []byte("Count: 0"), 0o644)
+	os.WriteFile(filepath.Join(d2, "CHANGELOG.md"), []byte("# Changelog\n\n## [0.10.2-beta.12] - 2026-12-05\n"), 0o644)
+	if out, ok := runGate(t, d2, "v0.10.2-beta.12", v2); !ok || !strings.Contains(out, "GO:") {
+		t.Fatalf("multi-digit beta tag with CRLF verdict failed:\n%s", out)
+	}
+}
