@@ -1,0 +1,50 @@
+package releasecheck
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// A repository that should pass the beta gate, built in a temp dir.
+func gateRepo(t *testing.T) (dir, verdict string) {
+	t.Helper()
+	dir = t.TempDir()
+	w := func(rel, body string) {
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w("go.mod", "module x\n\ngo 1.22\n\nrequire (\n\tgithub.com/mattn/go-sqlite3 v1.14.49\n)\n")
+	w("docs/pilot/soak-report.md", "Soak report\n\nCount: 0. (Must be zero.)\n")
+	w("CHANGELOG.md", "# Changelog\n\n## [1.0.0-beta.1] - 2026-12-04\n\nFirst beta.\n")
+	w("docs/public-beta-writeup.md", "Write-up\n")
+	w("docs/next-30-days.md", "Plan\n")
+	w("docs/known-issues.md", "Known\n")
+	verdict = filepath.Join(dir, "verdict.txt")
+	w("verdict.txt", "PASS  state hash identical\nPASS  no lost writes\n\nSOAK PASSED (every check above)\n")
+	return dir, verdict
+}
+
+func runGate(t *testing.T, dir, tag, verdict string) (string, bool) {
+	t.Helper()
+	cmd := exec.Command("bash", filepath.Join(root, "scripts", "beta-gate.sh"), tag, verdict)
+	cmd.Env = append(os.Environ(), "ROOT="+dir)
+	out, err := cmd.CombinedOutput()
+	return string(out), err == nil
+}
+
+func TestBetaGatePassesACompleteRepository(t *testing.T) {
+	dir, v := gateRepo(t)
+	out, ok := runGate(t, dir, "v1.0.0-beta.1", v)
+	if !ok || !strings.Contains(out, "GO:") {
+		t.Fatalf("a complete repository was refused:\n%s", out)
+	}
+}
+
