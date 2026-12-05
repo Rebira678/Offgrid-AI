@@ -13,3 +13,15 @@ This plan is written from what the pilot says, not from the earlier roadmap. Unt
 3. **Then the thing users asked for most**, once. One request from one person is a lead, not a plan.
 4. **Open limits that bit someone** (see [known issues](known-issues.md)): arm64, clock and network faults, long fuzzing, an outside review.
 
+## The plan
+
+| Week | Goal | Done when |
+|---|---|---|
+| 1 | {{WEEK_1}} | {{WEEK_1_DONE}} |
+| 2 | {{WEEK_2}} | {{WEEK_2_DONE}} |
+| 3 | {{WEEK_3}} | {{WEEK_3_DONE}} |
+| 4 | {{WEEK_4}} | {{WEEK_4_DONE}} |
+
+## What we will not do
+
+Add features before the pilot's data-safety reports are closed; change a frozen thing without a protocol or migration bump; promise 1.0 before a long soak passes on more than one pair of devices.
