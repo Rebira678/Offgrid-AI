@@ -66,6 +66,17 @@ func TestBetaGateRefusesEachMissingPromise(t *testing.T) {
 		{"sqlite 1.14.5 sorts below 1.14.49", func(d, _ string) {
 			os.WriteFile(filepath.Join(d, "go.mod"), []byte("module x\n\nrequire github.com/mattn/go-sqlite3 v1.14.5\n"), 0o644)
 		}, "v1.0.0-beta.1", "go-sqlite3 is v1.14.5"},
+		{"failed soak", func(_, v string) {
+			os.WriteFile(v, []byte("FAIL  no lost writes\n\nSOAK FAILED\n"), 0o644)
+		}, "v1.0.0-beta.1", "soak verdict"},
+		{"passed line but a failing check", func(_, v string) {
+			os.WriteFile(v, []byte("FAIL  memory\n\nSOAK PASSED (every check above)\n"), 0o644)
+		}, "v1.0.0-beta.1", "soak verdict"},
+		{"no verdict file", func(_, v string) { os.Remove(v) }, "v1.0.0-beta.1", "soak verdict"},
+		{"verdict is a directory", func(_, v string) {
+			os.Remove(v)
+			os.MkdirAll(v, 0o755)
+		}, "v1.0.0-beta.1", "soak verdict"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
