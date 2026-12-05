@@ -97,6 +97,11 @@
       "slug": "freeze",
       "title": "The beta freeze",
       "src": "docs/freeze.md"
+    },
+    {
+      "slug": "beta-writeup",
+      "title": "Beta write-up",
+      "src": "docs/public-beta-writeup.md"
     }
   ]
 }
