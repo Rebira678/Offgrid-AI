@@ -366,6 +366,15 @@ make wasm-test             # Day 31: run merge tests under WebAssembly via Node.
 - **Race Detection:** Clean under `go test -race ./...`.
 - **Adversarial & Tamper Testing:** Unit tests deliberately corrupt SQLite database rows and assert that `Verify` detects the divergence and `Rebuild` restores cryptographic parity.
 
+### Formal Guarantees & Theoretical Foundations
+
+Offgrid-AI is designed around verifiable distributed systems and cryptographic guarantees rather than best-effort cloud synchronization:
+
+* **Strong Eventual Consistency (SEC):** State convergence across disconnected peers is achieved using State-based Conflict-Free Replicated Data Types (CRDTs). Merge operations ($\sqcup$) are mathematically structured as a join-semilattice—satisfying **commutativity** ($A \sqcup B = B \sqcup A$), **associativity** ($(A \sqcup B) \sqcup C = A \sqcup (B \sqcup C)$), and **idempotency** ($A \sqcup A = A$)—guaranteeing that any two replicas that have received the same set of updates converge to an identical state regardless of message ordering or duplication.
+* **Causal Ordering via Hybrid Logical Clocks (HLC):** Events are ordered without centralized wall-clock trust by combining physical time bounds with Lamport-style logical counters, capturing causal happens-before relationships ($e_1 \rightarrow e_2$) across offline partitions.
+* **Cryptographic Tamper-Evidence & Authenticated Sync:** Every local state mutation is appended to a hash-chained write log ($H_n = \text{SHA-256}(H_{n-1} \parallel \text{payload}_n \parallel \text{sig}_n)$) signed by device-bound keys, paired with mutual-TLS (mTLS) peer authentication and explicit device revocation.
+* **Invariant & Fault-Injection Verification:** System safety and liveness properties are empirically validated through randomized chaos fault injection (process kills, network partitions, clock skew), B-tree bit-flip corruption tests, mutation testing, and automated soak convergence judges (`sync verdict`).
+
 ## Licence
 
 [MIT](LICENSE). Copyright (c) 2026 Rebira.
