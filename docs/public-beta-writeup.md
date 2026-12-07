@@ -1,5 +1,7 @@
 # Offgrid 1.0.0-beta: what it is, what we measured, what we did not
 
+> Note: This document is a template, filled in at release.
+
 Offgrid keeps your tasks on your own devices and syncs the devices you pair, with no account and no server of anyone else's. An AI agent runs locally on Ollama. This post is the beta announcement with numbers and limits. Where a number is missing, that means we did not measure it.
 
 ## What a beta means here
