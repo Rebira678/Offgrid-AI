@@ -1,5 +1,7 @@
 # Changelog
 
+> Note: This document is a template, filled in at release.
+
 Format: [Keep a Changelog](https://keepachangelog.com). Versions: the beta label promises upgrades and fixes, not completeness. What is frozen is in [docs/freeze.md](docs/freeze.md).
 
 ## [1.0.0-beta.1] - {{RELEASE_DATE}}
