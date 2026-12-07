@@ -1,5 +1,7 @@
 # Pilot feedback: five questions
 
+> Note: This document is a template, filled in at release.
+
 Fill in after the first week (and again after the third if you are still using it). Short answers are fine. Do not paste task text; describe it.
 
 1. **Install.** How long from download to a working first task? What got in the way?
