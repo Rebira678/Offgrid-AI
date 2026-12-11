@@ -109,7 +109,7 @@ on your own machine: `make bench` (speed, sync, queue, memory), `offgrid eval -a
 | **Committed Write** (`BenchmarkAppend`) | 1 op | **910 µs / op** (~1,100 ops/s) | Full WAL flush (`PRAGMA synchronous=FULL`), trigger check, and view update. |
 | **Rebuild View** (`BenchmarkRebuild`) | 1,000 ops | **23.1 ms** (~43,000 ops/s) | In-memory reconstruction of full materialized view from scratch. |
 | **Rebuild View** (`BenchmarkRebuild`) | 10,000 ops | **233.6 ms** (~42,800 ops/s) | Entire dataset reconstructed in under a quarter of a second. |
-| **Rebuild View** (`BenchmarkRebuild`) | 50,000 ops | **1.15 s** (~43,500 ops/s) | 50,000 historical ops replayed in barely over 1 second. |
+| **Rebuild View** (`BenchmarkRebuild`) | 50,000 ops | **0.89 s** (~56,000 ops/s) | Median of 5 runs (`go test -run='^$' -bench='^BenchmarkRebuild$' -benchmem -count=5 ./internal/store/sqlstore`, Dec 2026). |
 | **CRDT Register Projection** (`BenchmarkFields`) | 10,000 ops | **26.0 ms** (~384,000 ops/s) | Reads op-log and folds into LWW-Map per-field registers with single allocation. |
 | **HLC Timestamp Issue** (`BenchmarkNow`) | 1 op | **55.4 ns** (~18,000,000 ops/s) | Thread-safe, monotonic, causal timestamp issuance (0 allocs). |
 | **CRDT Merge (Small)** (`BenchmarkMergeSmall`) | 4 fields | **345 ns** (~2,900,000 merges/s) | Pure semilattice join over per-field registers. |
@@ -372,8 +372,8 @@ Offgrid-AI is designed around verifiable distributed systems and cryptographic g
 
 * **Strong Eventual Consistency (SEC):** State convergence across disconnected peers is achieved using State-based Conflict-Free Replicated Data Types (CRDTs). Merge operations ($\sqcup$) are mathematically structured as a join-semilattice—satisfying **commutativity** ($A \sqcup B = B \sqcup A$), **associativity** ($(A \sqcup B) \sqcup C = A \sqcup (B \sqcup C)$), and **idempotency** ($A \sqcup A = A$)—guaranteeing that any two replicas that have received the same set of updates converge to an identical state regardless of message ordering or duplication.
 * **Causal Ordering via Hybrid Logical Clocks (HLC):** Events are ordered without centralized wall-clock trust by combining physical time bounds with Lamport-style logical counters, capturing causal happens-before relationships ($e_1 \rightarrow e_2$) across offline partitions.
-* **Cryptographic Tamper-Evidence & Authenticated Sync:** Every local state mutation is appended to a hash-chained write log ($H_n = \text{SHA-256}(H_{n-1} \parallel \text{payload}_n \parallel \text{sig}_n)$) signed by device-bound keys, paired with mutual-TLS (mTLS) peer authentication and explicit device revocation.
-* **Invariant & Fault-Injection Verification:** System safety and liveness properties are empirically validated through randomized chaos fault injection (process kills, network partitions, clock skew), B-tree bit-flip corruption tests, mutation testing, and automated soak convergence judges (`sync verdict`).
+* **Cryptographic Tamper-Evidence & Authenticated Sync:** Every local state mutation is appended to a hash-chained write log ($H_n = \text{SHA-256}(H_{n-1} \parallel \text{payload}_n \parallel \text{sig}_n)$) signed by device-bound keys, with HMAC-signed peer sync.
+* **Invariant & Fault-Injection Verification:** System safety and liveness properties are empirically validated through randomized chaos fault injection (process kills, pauses, network partitions), property-based CRDT tests, and automated soak convergence judges (`sync verdict`).
 
 ## Licence
 
