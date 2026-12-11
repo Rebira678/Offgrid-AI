@@ -7,3 +7,4 @@ date,model,prompt_version,prompt_fingerprint,cases_fingerprint,setup,cases,valid
 2026-12-08,llama3.2:3b,2,9d865728ff30,8fa84c0de958,+ schema + retries (up to 3),105,98,102,96,57,68,1.11,3.55,Intel(R) Xeon(R) 6975P-C 4threads 15GiB
 2026-12-09,llama3.2:3b,2,9d865728ff30,8fa84c0de958,+ schema + retries (up to 3),105,98,104,98,58,68,1.11,2.46,AMD EPYC 9V74 80-Core Processor 4threads 16GiB
 2026-12-10,llama3.2:3b,2,9d865728ff30,8fa84c0de958,+ schema + retries (up to 3),105,98,104,98,58,68,1.11,2.44,AMD EPYC 9V74 80-Core Processor 4threads 16GiB
+2026-12-11,llama3.2:3b,2,9d865728ff30,8fa84c0de958,+ schema + retries (up to 3),105,98,104,98,58,68,1.11,4.14,Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz 4threads 16GiB
