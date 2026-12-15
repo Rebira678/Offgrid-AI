@@ -23,7 +23,7 @@ Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and the
 [good first issues](docs/good-first-issues.md).
 
 Read next: [the architecture](ARCHITECTURE.md) (guarantees, each with the test
-that enforces it) and [Why I used CRDTs for an AI agent](docs/article-why-crdts-for-an-ai-agent.md) (draft).
+that enforces it), [the LWW-register join-semilattice proof](docs/proofs.md) (covers the LWW register only; replication ships ops from an op log while the merge is a join over per-field registers), and [Why I used CRDTs for an AI agent](docs/article-why-crdts-for-an-ai-agent.md) (draft).
 
 ## Quickstart: three commands
 
@@ -368,12 +368,11 @@ make wasm-test             # Day 31: run merge tests under WebAssembly via Node.
 
 ### Formal Guarantees & Theoretical Foundations
 
-Offgrid-AI is designed around verifiable distributed systems and cryptographic guarantees rather than best-effort cloud synchronization:
-
-* **Strong Eventual Consistency (SEC):** State convergence across disconnected peers is achieved using State-based Conflict-Free Replicated Data Types (CRDTs). Merge operations ($\sqcup$) are mathematically structured as a join-semilattice—satisfying **commutativity** ($A \sqcup B = B \sqcup A$), **associativity** ($(A \sqcup B) \sqcup C = A \sqcup (B \sqcup C)$), and **idempotency** ($A \sqcup A = A$)—guaranteeing that any two replicas that have received the same set of updates converge to an identical state regardless of message ordering or duplication.
-* **Causal Ordering via Hybrid Logical Clocks (HLC):** Events are ordered without centralized wall-clock trust by combining physical time bounds with Lamport-style logical counters, capturing causal happens-before relationships ($e_1 \rightarrow e_2$) across offline partitions.
-* **Cryptographic Tamper-Evidence & Authenticated Sync:** Every local state mutation is appended to a hash-chained write log ($H_n = \text{SHA-256}(H_{n-1} \parallel \text{payload}_n \parallel \text{sig}_n)$) signed by device-bound keys, with HMAC-signed peer sync.
-* **Invariant & Fault-Injection Verification:** System safety and liveness properties are empirically validated through randomized chaos fault injection (process kills, pauses, network partitions), property-based CRDT tests, and automated soak convergence judges (`sync verdict`).
+* **Merge laws:** The last-writer-wins (LWW) register merge is proved to be a join-semilattice in [docs/proofs.md](docs/proofs.md); the LWW-Map and OR-Set merges are checked by property tests, not yet by a written proof.
+* **Convergence:** Replicas that have applied the same ops reach the same state, checked in deterministic simulations (4 replicas, 1,000+ steps), not proved for every execution.
+* **Timestamps consistent with causality:** A hybrid logical clock keeps timestamps monotonic even when device clocks are wrong.
+* **Tamper evidence:** Ops are SHA-256 hash-chained and sync is HMAC-signed with a shared key; this detects edits but does not authenticate who made an op, and sync is not encrypted.
+* **Fault testing:** Seeded partitions, clock skew, crashes and lossy sync, `kill -9` tests, and corruption tests that verification must catch.
 
 ## Licence
 
