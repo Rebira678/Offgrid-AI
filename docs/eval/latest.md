@@ -1,5 +1,5 @@
 **Hardware:** Intel(R) Xeon(R) 6975P-C, 4 threads, 15.3 GiB RAM  
-**Server:** 0.40.24, **date:** 2026-12-18, **cases per run:** 105  
+**Server:** 0.40.24, **date:** 2026-12-19, **cases per run:** 105  
 **Prompt:** v2 (9d865728ff30), **cases:** 8fa84c0de958
 
 | Model | Setup | Clean JSON, 1st try | Valid, 1st try | Valid after retries | Intent correct | Arguments correct | Avg tries | Median s/case |
